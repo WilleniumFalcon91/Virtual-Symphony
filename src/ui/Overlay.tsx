@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { PROGRAMMES } from "../music/library";
 import { barPosition } from "../music/meter";
 import { useCommissions } from "../state/commissions";
-import { CAMERA_PRESETS, PEEK, clock, useSymphony } from "../state/store";
+import {
+  CAMERA_PRESETS,
+  PEEK,
+  clock,
+  neighbour,
+  useSymphony,
+} from "../state/store";
 import { isCompact, useDeviceIntegration } from "./device";
 import { Maestro } from "./Maestro";
 import { FEATURES } from "../flags";
@@ -231,13 +237,14 @@ function Transport() {
     seek,
     volume,
     setVolume,
-    quality,
-    setQuality,
+    skip,
     switching,
     progress,
   } = useSymphony();
   const ritual =
     phase === "tuning" || phase === "entrance" || phase === "poised";
+  const prev = neighbour(score, -1);
+  const next = neighbour(score, 1);
   const ritualText =
     phase === "tuning"
       ? "The orchestra tunes to the A"
@@ -278,28 +285,54 @@ function Transport() {
 
   return (
     <div className="transport panel">
-      <button
-        className="play"
-        onClick={toggle}
-        disabled={switching}
-        aria-label={ritual ? "Skip to the music" : playing ? "Pause" : "Play"}
-        title={ritual ? "Skip to the music" : undefined}
-      >
-        {ritual ? (
-          <svg viewBox="0 0 24 24" width="22" height="22">
-            <path d="M5 6v12l8.5-6zM13.5 6v12l8.5-6z" />
+      <div className="transport__deck">
+        <button
+          className="skip"
+          onClick={() => void skip(-1)}
+          disabled={switching || !prev}
+          aria-label={prev ? `Previous: ${prev.title}` : "Previous piece"}
+          title={prev ? `Previous: ${prev.title}` : undefined}
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <rect x="5" y="6" width="2.2" height="12" rx="0.6" />
+            <path d="M19 6v12l-9.5-6z" />
           </svg>
-        ) : playing ? (
-          <svg viewBox="0 0 24 24" width="22" height="22">
-            <rect x="6" y="5" width="4" height="14" rx="1" />
-            <rect x="14" y="5" width="4" height="14" rx="1" />
+        </button>
+        <button
+          className="play"
+          onClick={toggle}
+          disabled={switching}
+          aria-label={ritual ? "Skip to the music" : playing ? "Pause" : "Play"}
+          title={ritual ? "Skip to the music" : undefined}
+        >
+          {ritual ? (
+            <svg viewBox="0 0 24 24" width="22" height="22">
+              <path d="M5 6v12l8.5-6zM13.5 6v12l8.5-6z" />
+            </svg>
+          ) : playing ? (
+            <svg viewBox="0 0 24 24" width="22" height="22">
+              <rect x="6" y="5" width="4" height="14" rx="1" />
+              <rect x="14" y="5" width="4" height="14" rx="1" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" width="22" height="22">
+              <path d="M8 5.5v13l11-6.5z" />
+            </svg>
+          )}
+        </button>
+        <button
+          className="skip"
+          onClick={() => void skip(1)}
+          disabled={switching || !next}
+          aria-label={next ? `Next: ${next.title}` : "Next piece"}
+          title={next ? `Next: ${next.title}` : undefined}
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M5 6v12l9.5-6z" />
+            <rect x="16.8" y="6" width="2.2" height="12" rx="0.6" />
           </svg>
-        ) : (
-          <svg viewBox="0 0 24 24" width="22" height="22">
-            <path d="M8 5.5v13l11-6.5z" />
-          </svg>
-        )}
-      </button>
+        </button>
+      </div>
       <div className="transport__body">
         <div className="transport__title">
           <span>
@@ -357,13 +390,6 @@ function Transport() {
           />
         </label>
         <BannerToggle />
-        <button
-          className="chip"
-          onClick={() => setQuality(quality === "high" ? "balanced" : "high")}
-          title="Rendering quality"
-        >
-          {quality === "high" ? "Lavish" : "Balanced"}
-        </button>
       </div>
     </div>
   );
@@ -431,8 +457,18 @@ function BannerToggle() {
       title={label}
     >
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-        <path d="M2 7h20M2 10.5h20M2 14h20M2 17.5h20" strokeWidth="1" fill="none" />
-        <ellipse cx="9" cy="15.7" rx="2.3" ry="1.6" transform="rotate(-20 9 15.7)" />
+        <path
+          d="M2 7h20M2 10.5h20M2 14h20M2 17.5h20"
+          strokeWidth="1"
+          fill="none"
+        />
+        <ellipse
+          cx="9"
+          cy="15.7"
+          rx="2.3"
+          ry="1.6"
+          transform="rotate(-20 9 15.7)"
+        />
         <path d="M11.1 15.3V5.5" strokeWidth="1.2" fill="none" />
       </svg>
       <span>

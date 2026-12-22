@@ -9,6 +9,7 @@ import { APPLAUSE_HOLD, CEREMONY, setPhase, type Phase } from "../stage/stageSta
 import { preferPlaybackAudio } from "../ui/device";
 
 export type CameraPreset = "grand-tier" | "stalls" | "box" | "podium" | "cellos" | "brass" | "follow";
+/** Rendering quality. Always "high" now; kept so the stage can still scale down if it ever needs to. */
 export type Quality = "high" | "balanced";
 
 export const CAMERA_PRESETS: { id: CameraPreset; label: string }[] = [
@@ -51,7 +52,8 @@ interface State {
   setCamera: (c: CameraPreset) => void;
   setView: (v: "hall" | "score") => void;
   setBanner: (on: boolean) => void;
-  setQuality: (q: Quality) => void;
+  /** Move to the next or previous piece in the programme; keeps playing if it was. */
+  skip: (dir: 1 | -1) => Promise<void>;
   setVolume: (v: number) => void;
 }
 
@@ -113,7 +115,25 @@ function cancelCeremony() {
   stopApplause = null;
 }
 
+/** Every playable piece, in programme order: the running order of the concert. */
 const ALL_SCORES = PROGRAMMES.flatMap((p) => p.entries.flatMap((e) => (e.score ? [e.score] : [])));
+/** Silence between one piece's ovation and the next piece's entrance, in seconds. */
+const INTERVAL = 1.5;
+
+/** The piece before or after this one in the programme (a piece from elsewhere starts at the top). */
+export function neighbour(score: Score, dir: 1 | -1): Score | null {
+  const i = ALL_SCORES.findIndex((s) => s.id === score.id);
+  if (i < 0) return dir === 1 ? (ALL_SCORES[0] ?? null) : null;
+  return ALL_SCORES[i + dir] ?? null;
+}
+
+/** Bring a piece in and play it from the top, with the conductor's entrance. */
+async function perform(score: Score) {
+  await useSymphony.getState().selectScore(score);
+  const s = useSymphony.getState();
+  if (s.score.id !== score.id || s.switching || !engine) return;
+  await beginConcert();
+}
 const initialScore = ALL_SCORES.find((s) => s.id === params.get("piece")) ?? pachelbelCanon;
 
 export const useSymphony = create<State>((set, get) => ({
@@ -129,8 +149,8 @@ export const useSymphony = create<State>((set, get) => ({
   camera: (params.get("cam") as CameraPreset | null) ?? "grand-tier",
   view: params.get("view") === "score" ? "score" : "hall",
   banner: params.get("view") === "banner" || (!PEEK && readBanner()),
-  // Phones and small screens start on the lighter renderer; the chip in the transport switches.
-  quality: window.matchMedia("(pointer: coarse), (max-width: 820px)").matches ? "balanced" : "high",
+  // Always the full staging; the hall's performance monitor lowers resolution on slow devices.
+  quality: "high",
   volume: 0.9,
 
   enter: async () => {
@@ -145,7 +165,16 @@ export const useSymphony = create<State>((set, get) => ({
         // Applause swells, holds through the bows, then dies away naturally (~7 s).
         stopApplause = engine?.applause("ovation", APPLAUSE_HOLD.ovation) ?? null;
         const token = ++ceremony;
-        void wait(CEREMONY.ovation).then(() => token === ceremony && enterPhase("idle"));
+        void wait(CEREMONY.ovation).then(async () => {
+          if (token !== ceremony) return;
+          enterPhase("idle");
+          // The concert goes on: a breath, then the next piece in the programme.
+          const next = neighbour(get().score, 1);
+          if (!next) return;
+          await wait(INTERVAL);
+          if (token !== ceremony) return;
+          await perform(next);
+        });
       };
       await engine.ctx.resume();
       await engine.load(get().performance, (p) => set({ progress: p }));
@@ -238,7 +267,14 @@ export const useSymphony = create<State>((set, get) => ({
     }
     set({ banner });
   },
-  setQuality: (quality) => set({ quality }),
+  skip: async (dir) => {
+    const target = neighbour(get().score, dir);
+    if (!target || get().switching) return;
+    const phase = get().phase;
+    const keepGoing = get().playing || phase === "tuning" || phase === "entrance" || phase === "poised";
+    if (keepGoing && engine && get().status === "ready") await perform(target);
+    else await get().selectScore(target);
+  },
   setVolume: (volume) => {
     if (engine) engine.volume = volume;
     set({ volume });

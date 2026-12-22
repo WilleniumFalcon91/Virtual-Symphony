@@ -486,6 +486,37 @@ input:focus-visible {
   gap: 1.2rem;
   padding: 0.9rem 1.3rem;
 }
+/* Previous · play · next */
+.transport__deck {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.skip {
+  flex: none;
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 50%;
+  border: 1px solid var(--hair);
+  background: rgba(0, 0, 0, 0.2);
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  transition: color 0.25s, border-color 0.25s, background 0.25s, opacity 0.25s;
+}
+.skip svg {
+  fill: currentColor;
+}
+.skip:hover:not(:disabled) {
+  color: var(--gold-hi);
+  border-color: var(--gold-lo);
+  background: rgba(217, 176, 98, 0.1);
+}
+.skip:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
 .play {
   flex: none;
   width: 3.2rem;
@@ -545,6 +576,7 @@ input:focus-visible {
   }
 }
 .transport__side {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 0.9rem;
@@ -889,6 +921,12 @@ input[type="range"]::-moz-range-thumb {
   }
   .transport__time {
     font-size: 0.74rem;
+  }
+  /* Long titles and the ritual's words stop at the playbar's own controls. */
+  .transport__title > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .transport__bar,
   .vol {
@@ -1265,5 +1303,18 @@ input[type="range"]::-moz-range-thumb {
   /* Room for the title: the gold fill alone shows the strip's state. */
   .chip--strip .chip__switch {
     display: none;
+  }
+}
+
+@media (max-width: 820px), (max-height: 500px) {
+  .transport__deck {
+    gap: 0.2rem;
+  }
+  /* Full 44px touch targets without widening the bar: the ring is drawn smaller. */
+  .skip {
+    width: 2.2rem;
+    height: 2.75rem;
+    border: none;
+    background: none;
   }
 }

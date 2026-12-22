@@ -41,11 +41,20 @@ interface Framing {
   /** Device pixel ratio range, and whether to blur by depth (too costly for a strip). */
   dpr: [number, number];
   dof: boolean;
+  /** Pull back on tall, narrow screens. */
+  tallZoom: boolean;
 }
 const FRAMING: Record<ScoreMode, Framing> = {
-  full: { fov: 34, d: 3.3, az: 0.7, el: 0.2, lead: 0.08, dpr: [1, 2], dof: true },
-  banner: { fov: 15, d: 3.8, az: 0.3, el: 0.24, lead: 0.55, dpr: [1, 1.5], dof: false },
+  full: { fov: 34, d: 3.3, az: 0.7, el: 0.2, lead: 0.08, dpr: [1, 2], dof: true, tallZoom: true },
+  banner: { fov: 15, d: 3.8, az: 0.3, el: 0.24, lead: 0.55, dpr: [1, 1.5], dof: false, tallZoom: false },
 };
+
+/** 0 on a landscape screen, rising to 1 on a phone held upright. */
+function tallness(framing: Framing, size: { width: number; height: number }) {
+  if (!framing.tallZoom) return 0;
+  const aspect = size.width / Math.max(size.height, 1);
+  return Math.max(0, Math.min(1, (1.25 - aspect) / 0.8));
+}
 
 /** Full screen: the score instead of the hall. */
 export function ScoreView() {
@@ -281,6 +290,8 @@ function paperMaterial(ink: THREE.Texture | null) {
       uHasInk: { value: ink ? 1 : 0 },
       uLamp: { value: new THREE.Vector3() },
       uTarget: { value: new THREE.Vector3() },
+      /** Lamp falloff; smaller spreads the pool wider when the camera pulls back. */
+      uFall: { value: 0.35 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorld; varying vec2 vUv;
@@ -291,7 +302,7 @@ function paperMaterial(ink: THREE.Texture | null) {
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uInk; uniform float uHasInk; uniform vec3 uLamp; uniform vec3 uTarget;
+      uniform sampler2D uInk; uniform float uHasInk; uniform vec3 uLamp; uniform vec3 uTarget; uniform float uFall;
       varying vec3 vWorld; varying vec2 vUv;
       ${NOISE}
       void main() {
@@ -305,7 +316,7 @@ function paperMaterial(ink: THREE.Texture | null) {
         vec3 L = uLamp - vWorld;
         float d2 = dot(L, L);
         L = normalize(L);
-        float lamp = 1.1 * max(L.y, 0.0) / (1.0 + d2 * d2 * 0.35);
+        float lamp = 1.1 * max(L.y, 0.0) / (1.0 + d2 * d2 * uFall);
         vec3 col = albedo * (0.004 + lamp * vec3(1.0, 0.9, 0.78));
         // Printed ink is a little glossy.
         vec3 V = normalize(cameraPosition - vWorld);
@@ -467,6 +478,7 @@ function SheetScene({ sheet, performance, framing }: { sheet: Sheet; performance
   const tileWorld = sheet.tileWidth / sheet.ppu * W;
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const size = useThree((s) => s.size);
 
   const background = useMemo(() => {
     const geo = new THREE.PlaneGeometry(pageW + 60, pageH + 60);
@@ -641,18 +653,28 @@ function SheetScene({ sheet, performance, framing }: { sheet: Sheet; performance
     r.z += (zWant - r.z) * (1 - Math.exp(-Math.min(dt, 0.1) / 2.2));
     const T = target.current.set(r.x, 0, r.z);
     const clockT = state.clock.elapsedTime;
+    // A tall screen (a phone held upright) sees a narrow slice of the page:
+    // pull back, widen and look down a little more, so it still sees the sweep.
+    const tall = tallness(framing, state.size);
+    const zoom = 1 + tall * 1.1;
+    const fov = framing.fov + tall * 12;
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
     const az = framing.az + 0.1 * Math.sin(clockT * 0.043);
-    const el = framing.el + 0.03 * Math.sin(clockT * 0.031 + 1);
-    const d = framing.d;
+    const el = framing.el + tall * 0.26 + 0.03 * Math.sin(clockT * 0.031 + 1);
+    const d = framing.d * zoom;
     const ax = T.x + framing.lead;
     camera.position.set(ax - Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d, T.z + Math.cos(az) * Math.cos(el) * d);
     camera.lookAt(ax, 0, T.z - 0.03);
-    lamp.current.set(T.x + 0.2 + framing.lead * 0.6, 1.5, T.z + 0.3);
+    lamp.current.set(T.x + 0.2 + framing.lead * 0.6, 1.5 * zoom, T.z + 0.3);
 
     ensureTiles(r.x);
     for (const m of paperMats.current) {
       m.uniforms.uLamp.value.copy(lamp.current);
       m.uniforms.uTarget.value.copy(T);
+      m.uniforms.uFall.value = 0.35 / zoom ** 4;
     }
     (glows.pools.material as THREE.ShaderMaterial).uniforms.uTime.value = lit;
     (glows.heads.material as THREE.ShaderMaterial).uniforms.uTime.value = lit;
@@ -671,7 +693,7 @@ function SheetScene({ sheet, performance, framing }: { sheet: Sheet; performance
       <primitive object={sparks} />
       <primitive object={balls} />
       {PEEK?.fx === false ? null : <EffectComposer multisampling={0} enableNormalPass={false}>
-        {!framing.dof || new URLSearchParams(location.search).has("nodof") ? <></> : <DepthOfField ref={dof} target={[0, 0, 0]} worldFocusRange={0.5} bokehScale={5} resolutionScale={0.75} />}
+        {!framing.dof || new URLSearchParams(location.search).has("nodof") ? <></> : <DepthOfField ref={dof} target={[0, 0, 0]} worldFocusRange={0.5 * (1 + tallness(framing, size) * 1.1) ** 2.5} bokehScale={5 - tallness(framing, size) * 2} resolutionScale={0.75} />}
         <Bloom mipmapBlur intensity={1.25} luminanceThreshold={0.45} luminanceSmoothing={0.3} radius={0.78} />
         <Vignette offset={0.25} darkness={0.75} />
         <Noise premultiply blendFunction={BlendFunction.SCREEN} opacity={0.18} />

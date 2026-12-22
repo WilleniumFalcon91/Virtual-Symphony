@@ -26,6 +26,10 @@ dim, the orchestra tunes to the oboe's A (first piece of the evening), applause
 greets the conductor, who bows, turns and raises the baton; then the downbeat.
 After the final chord the bows are held in the silence, the hall applauds and
 the lights come up. Press ▶▶ to skip straight to the music.
+The concert then flows on: after a short pause the next piece in the programme
+begins with the conductor's entrance (the orchestra tunes once per evening).
+The ⏮ and ⏭ buttons beside play move between pieces and keep playing if the
+music was playing.
 
 The orchestra plays like people: phrases swell and relax, the tempo breathes
 at phrase ends, sections sit a few milliseconds apart and chords on the
