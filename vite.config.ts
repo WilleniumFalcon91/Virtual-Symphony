@@ -1,6 +1,6 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
-import { maestro } from "./server/maestro";
+import { maestro } from "./server/maestro.js";
 
 export default defineConfig(({ mode }) => {
   // Server-only secrets (never exposed to the browser): ANTHROPIC_* from .env.local.
