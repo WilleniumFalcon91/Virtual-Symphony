@@ -7,6 +7,9 @@ import { mat } from "./materials";
 import { LimbPool, withLimbPool } from "./figure";
 import { mergeStatic } from "./merge";
 import { Conductor, HarpsichordStation, StringPlayer, TimpaniPlayer, WindPlayer, type StringKind, type WindKind } from "./musicians";
+import { barPosition } from "../music/meter";
+import type { PartTimeline } from "../music/performance";
+import { stage } from "./stageState";
 import { DESKS, HARPSICHORD, PODIUM, RISER_HEIGHT, SEATS, STAGE_Y, TIERS, sectionCentre } from "./seating";
 
 /** Chair, music stand (with its little lamp), risers and podium. */
@@ -105,7 +108,16 @@ export function Orchestra() {
     const group = buildFurniture(present);
     const pool = new LimbPool(SEATS.length + 2);
     return withLimbPool(pool, () => {
-    const players: { root: THREE.Object3D; update(t: number): void }[] = [];
+    type Player = { root: THREE.Object3D; update(t: number): void; tl: PartTimeline; presence: { podiumYaw: number } };
+    const players: { p: Player; partId: string; own: PartTimeline }[] = [];
+    // Yaw from a player (at `pos`, turned `rot`) to the podium, in the player's frame.
+    const podiumYaw = (pos: readonly number[], rot: number) => {
+      const dx = PODIUM[0] - pos[0];
+      const dz = PODIUM[2] - pos[2];
+      const lx = dx * Math.cos(rot) - dz * Math.sin(rot);
+      const lz = dx * Math.sin(rot) + dz * Math.cos(rot);
+      return THREE.MathUtils.clamp(Math.atan2(lx, lz), -1.1, 1.1);
+    };
 
     for (const seat of SEATS) {
       const tl = performance.parts.get(seat.partId);
@@ -119,8 +131,9 @@ export function Orchestra() {
             : new WindPlayer(k as WindKind, tl, seat.seed);
       p.root.position.set(...seat.position);
       p.root.rotation.y = seat.rotation;
+      p.presence.podiumYaw = podiumYaw(seat.position, seat.rotation);
       group.add(p.root);
-      players.push(p);
+      players.push({ p, partId: seat.partId, own: tl });
     }
 
     const hpsd = performance.parts.get("hpsd");
@@ -128,8 +141,9 @@ export function Orchestra() {
       const harpsichord = new HarpsichordStation(hpsd, 21);
       harpsichord.root.position.set(...HARPSICHORD.position);
       harpsichord.root.rotation.y = HARPSICHORD.rotation + Math.PI / 2;
+      harpsichord.presence.podiumYaw = podiumYaw(HARPSICHORD.position, HARPSICHORD.rotation + Math.PI / 2) * 0.7;
       group.add(harpsichord.root);
-      players.push(harpsichord);
+      players.push({ p: harpsichord, partId: "hpsd", own: hpsd });
     }
 
     // Head yaw (conductor's local frame) toward each section, for cues.
@@ -154,9 +168,20 @@ export function Orchestra() {
   }, [performance]);
 
   useFrame(() => {
+    const { playing, tuning } = useSymphony.getState();
+    // While the orchestra tunes, everyone plays from the tuning's timelines.
+    const source = tuning ?? performance;
+    const st = clock.stageTime;
     const t = clock.time;
-    const playing = useSymphony.getState().playing;
-    for (const p of players) p.update(t);
+    const pos = barPosition(source.score.meter, source.tempo.secToBeat(st));
+    stage.beat = source.tempo.secToBeat(st);
+    stage.beatsPerBar = pos.beatsPerBar;
+    stage.loudness = source.loudness(st);
+    for (const { p, partId, own } of players) {
+      const tl = tuning ? (tuning.parts.get(partId) ?? own) : own;
+      if (p.tl !== tl) p.tl = tl;
+      p.update(st);
+    }
     conductor.update(t, playing);
     pool.flush();
   });

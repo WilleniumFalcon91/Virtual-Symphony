@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Imports public-domain scores (MIDI or LilyPond) from scores/sources into
+ * Imports public-domain scores (MIDI, LilyPond or MusicXML) from scores/sources into
  * compact editions in src/music/library/editions/*.json.
  *
  *   node scripts/import-scores.mjs [id…]
@@ -21,6 +21,7 @@ const OUT = join(ROOT, "src", "music", "library", "editions");
 const vite = await createServer({ root: ROOT, server: { middlewareMode: true }, logLevel: "error", appType: "custom" });
 const { parseMidi } = await vite.ssrLoadModule("/src/music/import/midi.ts");
 const { parseLilyPond } = await vite.ssrLoadModule("/src/music/import/lilypond.ts");
+const { parseMusicXml } = await vite.ssrLoadModule("/src/music/import/musicxml.ts");
 const E = await vite.ssrLoadModule("/src/music/import/edition.ts");
 
 const read = (...p) => readFileSync(join(SRC, ...p));
@@ -99,7 +100,230 @@ function nachtmusik(file, bpm, finalBpm, annotations) {
   };
 }
 
+// --- Helpers for re-scoring band and ensemble arrangements for orchestra ---------
+
+/** Merge note lists into one part, dropping exact unisons (two players on one note). */
+const merge = (...lists) => {
+  const seen = new Set();
+  return lists.flat().sort((a, b) => a.start - b.start || a.midi - b.midi).filter((n) => {
+    const k = `${n.midi}@${n.start.toFixed(3)}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
+const xpose = (notes, semis) => notes.map((n) => ({ ...n, midi: n.midi + semis }));
+/** Fold notes into an instrument's range by octaves. */
+const fold = (notes, lo, hi) =>
+  notes.map((n) => {
+    let m = n.midi;
+    while (m < lo) m += 12;
+    while (m > hi) m -= 12;
+    return { ...n, midi: m };
+  });
+const stretch = (notes, k) => notes.map((n) => ({ ...n, start: n.start * k, dur: n.dur * k }));
+/** Notes of `a` that start together with a note of `b` (within a 32nd), or not. */
+const together = (a, b, want = true) => {
+  const at = new Set(b.map((n) => Math.round(n.start * 8)));
+  return a.filter((n) => at.has(Math.round(n.start * 8)) === want);
+};
+const xmlPart = (score, name) => {
+  const p = score.parts.find((p) => p.name.trim() === name);
+  if (!p) throw new Error(`No part "${name}" (have: ${score.parts.map((p) => p.name).join(", ")})`);
+  return p.notes;
+};
+/** Timpani strokes where the bass lands on a downbeat on pitch classes the kettles hold. */
+const timpaniFrom = (bassNotes, beatsPerBar, pcs, { vel = 0.6, every = 1 } = {}) => {
+  const out = [];
+  for (const n of bassNotes) {
+    const bar = n.start / beatsPerBar;
+    if (Math.abs(bar - Math.round(bar)) > 1e-3 || Math.round(bar) % every) continue;
+    const pc = ((n.midi % 12) + 12) % 12;
+    const target = pcs[pc];
+    if (target === undefined) continue;
+    out.push({ midi: target, start: n.start, dur: 0.5, vel: Math.min(1, n.vel * vel + 0.15) });
+  }
+  return out;
+};
+
+const NUT = (f) => read("nutcracker", f);
+const nutMidi = (f) => {
+  const buf = NUT(f);
+  return parseMidi(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+};
+
 const RECIPES = {
+  /**
+   * Tchaikovsky: The Nutcracker, Overture miniature. From Charles A. Johnson's
+   * flute-choir arrangement (IMSLP 870458, CC BY 4.0), returned from C to
+   * Tchaikovsky's B-flat and given to the orchestra's upper voices: like the
+   * original, there are no cellos or basses.
+   */
+  "nutcracker-overture": () => {
+    const midi = nutMidi("IMSLP870458-PMLP3607-Overture.mid");
+    const t = (name) => xpose(track(midi, name), -2);
+    const [picc, f1, f2, f3, f4, alto] = ["Piccolo", "Flute 1", "Flute 2", "Flute 3", "Flute 4", "Alto Flute"].map(t);
+    const length = Math.ceil(Math.max(...[picc, f1, f2, f3, f4, alto].flat().map((n) => n.start + n.dur)));
+    return {
+      meter: [{ beat: 0, beatsPerBar: 2 }],
+      tempo: [{ beat: 0, bpm: 124 }, { beat: length - 4, bpm: 124 }],
+      finalBpm: 104,
+      lengthBeats: length,
+      parts: [
+        part("vln1", "First Violins", "violin", spread(f1, 0.32, 0.82)),
+        part("vln2", "Second Violins", "violin", spread(f2, 0.3, 0.76)),
+        part("vla", "Violas", "viola", spread(fold(alto, 48, 84), 0.3, 0.72)),
+        part("fl", "Flutes", "flute", spread(fold(xpose(picc, -12), 60, 96), 0.3, 0.78)),
+        part("ob", "Oboes", "oboe", spread(fold(f4, 58, 91), 0.28, 0.7)),
+        part("cl", "Clarinets", "clarinet", spread(fold(f3, 52, 91), 0.28, 0.7)),
+      ],
+      annotations: [
+        { beat: 0, text: "Overture miniature: no cellos, no basses. Tchaikovsky keeps to the orchestra’s brightest voices, light as toys." },
+        { beat: 32, text: "Staccato strings and woodwinds trade the tune back and forth." },
+        { beat: length - 16, text: "A last sparkling flourish." },
+      ],
+    };
+  },
+
+  /**
+   * Tchaikovsky: The Nutcracker, March. From Michel Rondeau's wind-band
+   * edition (IMSLP 389219, CC BY 4.0), MusicXML, re-scored for orchestra:
+   * the clarinets' answering phrases go back to the strings as Tchaikovsky
+   * wrote them, the band's saxophones become violas.
+   */
+  "nutcracker-march": () => {
+    const x = parseMusicXml(NUT("march-band/TchaiNS71aSco.xml").toString());
+    const p = (n) => xmlPart(x, n);
+    const tpt = merge(p("Trumpet in Bb 1"), p("Trumpet in Bb 2"));
+    const cl1 = p("Clarinet in Bb 1");
+    const cl2 = p("Clarinet in Bb 2");
+    const tutti = 40 * 4; // from bar 41 everyone plays
+    // Strings: the clarinet lines that answer the fanfare (not doubled by trumpets), and everything from bar 41.
+    const strings = (cl) => merge(together(cl, tpt, false), cl.filter((n) => n.start >= tutti || n.vel >= 0.8));
+    // Clarinets: the fanfare with the brass, and everything from bar 41.
+    const winds = merge(together(cl1, tpt), together(cl2, tpt), cl1.filter((n) => n.start >= tutti), cl2.filter((n) => n.start >= tutti));
+    const db = p("Double Bass");
+    const brass = (notes) => scaleVel(notes, 0.82);
+    const length = x.lengthBeats;
+    const bar = (n) => (n - 1) * 4;
+    return {
+      meter: x.meter,
+      tempo: [{ beat: 0, bpm: 132 }, { beat: length - 4, bpm: 132 }],
+      finalBpm: 112,
+      lengthBeats: length,
+      parts: [
+        part("vln1", "First Violins", "violin", spread(fold(strings(cl1), 55, 100), 0.34, 0.86)),
+        part("vln2", "Second Violins", "violin", spread(fold(strings(cl2), 55, 96), 0.32, 0.8)),
+        part("vla", "Violas", "viola", spread(fold(merge(p("Alto Sax"), p("Tenor Sax"), together(p("Bass Clarinet"), db, false)), 48, 81), 0.3, 0.76)),
+        part("vc", "Cellos", "cello", spread(fold(xpose(db, 12), 36, 72), 0.34, 0.82)),
+        part("cb", "Double Bass", "contrabass", spread(fold(db, 28, 55), 0.32, 0.8)),
+        part("fl", "Flutes", "flute", spread(fold(merge(p("Flute 1"), p("Flute 2")), 60, 96), 0.34, 0.86)),
+        part("ob", "Oboes", "oboe", spread(fold(p("Oboe"), 58, 91), 0.32, 0.8)),
+        part("cl", "Clarinets", "clarinet", spread(fold(winds, 50, 91), 0.32, 0.82)),
+        part("bn", "Bassoons", "bassoon", spread(fold(p("Bassoon"), 34, 72), 0.3, 0.78)),
+        part("hn", "Horns", "horn", brass(spread(fold(p("Horn in F"), 41, 77), 0.32, 0.84))),
+        part("tpt", "Trumpets", "trumpet", brass(spread(fold(tpt, 54, 82), 0.34, 0.86))),
+        part("tbn", "Trombones", "trombone", brass(spread(fold(merge(p("Trombone"), p("Bass Trombone")), 34, 72), 0.3, 0.8))),
+        part("tba", "Tuba", "tuba", brass(spread(fold(p("Tuba"), 28, 58), 0.3, 0.76))),
+        // G and D kettles, on the downbeats of the loud passages.
+        part("timp", "Timpani", "timpani", timpaniFrom(db.filter((n) => n.vel >= 0.8), 4, { 7: 43, 2: 50 }, { vel: 0.7 })),
+      ],
+      annotations: [
+        { beat: bar(1), text: "The March: clarinets, horns and trumpets sound the call." },
+        { beat: bar(5), text: "The strings answer, quick and light, over a bass that creeps up by semitones." },
+        { beat: bar(17), text: "The whole orchestra joins in, forte." },
+        { beat: bar(41), text: "The middle section, in E minor: flutes race in quicksilver semiquavers." },
+        { beat: bar(49), text: "The call returns, with the flutes still sparkling above." },
+        { beat: bar(73), text: "Full orchestra to the finish." },
+      ],
+    };
+  },
+
+  /**
+   * Tchaikovsky: The Nutcracker, Dance of the Sugar Plum Fairy. From Charles A.
+   * Johnson's flute-choir arrangement (IMSLP 870701, CC BY 4.0), in
+   * Tchaikovsky's E minor. The celesta tune goes to the flute; the
+   * accompaniment to plucked strings.
+   */
+  "nutcracker-sugar-plum": () => {
+    const midi = nutMidi("IMSLP870701-PMLP3607-Sugarplum.mid");
+    // Written in quaver units: halve to crotchet beats in 2/4.
+    const t = (name) => stretch(track(midi, name), 0.5);
+    const [f1, f2, f3, f4, alto] = ["Flute 1", "Flute 2", "Flute 3", "Flute 4", "Alto Flute"].map(t);
+    const length = Math.ceil(Math.max(...[f1, f2, f3, f4, alto].flat().map((n) => n.start + n.dur)));
+    return {
+      meter: [{ beat: 0, beatsPerBar: 2 }],
+      tempo: [{ beat: 0, bpm: 58 }, { beat: length - 4, bpm: 58 }],
+      finalBpm: 46,
+      lengthBeats: length,
+      parts: [
+        part("fl", "Flutes", "flute", spread(f1, 0.34, 0.8)),
+        part("cl", "Clarinets", "clarinet", spread(fold(f2, 50, 91), 0.26, 0.62)),
+        part("vln1", "First Violins", "violin", spread(fold(f3, 55, 96), 0.3, 0.7), "pizz"),
+        part("vln2", "Second Violins", "violin", spread(fold(f4, 55, 93), 0.28, 0.66), "pizz"),
+        part("vc", "Cellos", "cello", spread(fold(xpose(alto, -12), 36, 67), 0.32, 0.7), "pizz"),
+        part("cb", "Double Bass", "contrabass", spread(fold(xpose(alto, -24), 28, 50), 0.3, 0.62), "pizz"),
+      ],
+      annotations: [
+        { beat: 0, text: "Plucked strings tiptoe in." },
+        { beat: 8, text: "The Sugar Plum Fairy: Tchaikovsky gave her tune to the celesta, a bell-like keyboard new in 1892. Here the flute sings it." },
+        { beat: Math.round(length * 0.5), text: "Chromatic steps, delicate and a little mysterious." },
+        { beat: length - 8, text: "She vanishes as lightly as she came." },
+      ],
+    };
+  },
+
+  /**
+   * Tchaikovsky: The Nutcracker, Russian Dance (Trepak). From Michel
+   * Rondeau's brass-ensemble arrangement (IMSLP 553297, CC BY-SA 4.0),
+   * MusicXML, played with its repeat ("2X FINI": stop at bar 96 the second
+   * time), returned from F to Tchaikovsky's G major, scored for full orchestra.
+   */
+  "nutcracker-trepak": () => {
+    const src = NUT("brass/NUTcrSco.xml").toString();
+    // Bars 81–120, then 81–96 (0-based measure indices).
+    const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+    const x = parseMusicXml(src, { order: [...range(80, 119), ...range(80, 95)] });
+    const p = (n) => xpose(xmlPart(x, n), 2);
+    const tune = p("Trumpet in Bb 1");
+    const tuba = p("Tuba");
+    const length = x.lengthBeats;
+    const brass = (notes) => scaleVel(notes, 0.85);
+    return {
+      meter: x.meter,
+      tempo: [
+        { beat: 0, bpm: 142 },
+        { beat: 80, bpm: 142 },
+        { beat: 81, bpm: 150 },
+        { beat: length - 8, bpm: 158 },
+      ],
+      finalBpm: 150,
+      lengthBeats: length,
+      parts: [
+        part("vln1", "First Violins", "violin", spread(fold(tune, 55, 100), 0.4, 0.92)),
+        part("vln2", "Second Violins", "violin", spread(fold(p("Flugelhorn 1"), 55, 96), 0.36, 0.84)),
+        part("vla", "Violas", "viola", spread(fold(p("Flugelhorn 2"), 48, 81), 0.34, 0.8)),
+        part("vc", "Cellos", "cello", spread(fold(p("Bass Trombone"), 36, 72), 0.38, 0.86)),
+        part("cb", "Double Bass", "contrabass", spread(fold(tuba, 28, 55), 0.36, 0.84)),
+        part("fl", "Flutes", "flute", spread(fold(xpose(tune, 12), 60, 96), 0.36, 0.86)),
+        part("ob", "Oboes", "oboe", spread(fold(p("Trumpet in Bb 2"), 58, 91), 0.34, 0.82)),
+        part("cl", "Clarinets", "clarinet", spread(fold(p("Flugelhorn 1"), 50, 91), 0.32, 0.8)),
+        part("bn", "Bassoons", "bassoon", spread(fold(p("Trombone 3"), 34, 72), 0.32, 0.8)),
+        part("hn", "Horns", "horn", brass(spread(fold(merge(p("Horn in F 1"), p("Horn in F 2")), 41, 77), 0.34, 0.86))),
+        part("tpt", "Trumpets", "trumpet", brass(spread(fold(tune, 54, 82), 0.36, 0.9))),
+        part("tbn", "Trombones", "trombone", brass(spread(fold(merge(p("Trombone 1"), p("Trombone 2")), 34, 72), 0.32, 0.84))),
+        part("tba", "Tuba", "tuba", brass(spread(fold(tuba, 28, 58), 0.32, 0.8))),
+        part("timp", "Timpani", "timpani", timpaniFrom(tuba, 2, { 7: 43, 2: 50 }, { vel: 0.7 })),
+      ],
+      annotations: [
+        { beat: 0, text: "Trepak: a whirling Russian folk dance, all stamping feet and leaping Cossacks." },
+        { beat: 32, text: "The full orchestra swirls through the second strain." },
+        { beat: 80, text: "Once more from the top, faster and bolder." },
+        { beat: length - 6, text: "A last stamp, and done!" },
+      ],
+    };
+  },
+
   /** Pachelbel: Canon per 3 Violini e Basso (Mutopia 2047, CC BY 4.0). */
   "pachelbel-canon": () => {
     const midi = parseMidi(read("pachelbel-canon", "canon_per_3_violini_e_basso.mid"));
@@ -254,6 +478,22 @@ const RECIPES = {
 
 /** Written into each edition file, so the licence travels with the data. */
 const CREDITS = {
+  "nutcracker-overture": {
+    source: "IMSLP #870458: Tchaikovsky, The Nutcracker Suite, Op. 71a, Ouverture miniature, arranged for piccolo, 4 flutes and alto flute by Charles Anthony Johnson (2023), MIDI. https://imslp.org/wiki/The_Nutcracker_(suite),_Op.71a_(Tchaikovsky,_Pyotr)",
+    licence: "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted: transposed from C to B-flat, re-scored for strings and woodwinds, dynamics and ending adjusted.",
+  },
+  "nutcracker-march": {
+    source: "IMSLP #389219: Tchaikovsky, The Nutcracker Suite, Op. 71a, March, arranged for wind band by Michel Rondeau (2015), MusicXML engraving file. https://imslp.org/wiki/The_Nutcracker_(suite),_Op.71a_(Tchaikovsky,_Pyotr)",
+    licence: "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted: re-scored for symphony orchestra (answering phrases moved to the strings, saxophones to violas, percussion omitted), dynamics and ending adjusted.",
+  },
+  "nutcracker-sugar-plum": {
+    source: "IMSLP #870701: Tchaikovsky, The Nutcracker Suite, Op. 71a, Danse de la Fée-Dragée, arranged for 4 flutes and alto flute by Charles Anthony Johnson (2023), MIDI. https://imslp.org/wiki/The_Nutcracker_(suite),_Op.71a_(Tchaikovsky,_Pyotr)",
+    licence: "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted: re-scored for flute, clarinet and pizzicato strings, note values halved to 2/4, dynamics and ending adjusted.",
+  },
+  "nutcracker-trepak": {
+    source: "IMSLP #553297: Tchaikovsky, The Nutcracker Suite, Op. 71a, Nos. 2a–c, arranged for brass ensemble by Michel Rondeau (2018), MusicXML engraving file; No. 2c Trépak. https://imslp.org/wiki/The_Nutcracker_(suite),_Op.71a_(Tchaikovsky,_Pyotr)",
+    licence: "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). This file is a derivative and is itself licensed CC BY-SA 4.0. Adapted: transposed from F to G, re-scored for symphony orchestra with timpani, repeat written out, tempo and dynamics adjusted.",
+  },
   "pachelbel-canon": {
     source: "Mutopia Project, Mutopia-2015/09/02-2047: Pachelbel, Canon per 3 Violini e Basso, typeset by Michael Fischer v. Mollard from IMSLP. https://www.mutopiaproject.org/",
     licence: "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted: parts mapped to sections, double bass and harpsichord continuo added, dynamics and ending added.",

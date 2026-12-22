@@ -46,6 +46,8 @@ export function Maestro({ open, onClose }: { open: boolean; onClose: () => void 
           maxLength={500}
           rows={2}
           placeholder="e.g. Lanterns on a frozen lake at midnight"
+          enterKeyHint="send"
+          aria-label="Describe the piece you would like"
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation(); // keep the space bar for typing, not play/pause

@@ -7,7 +7,9 @@ import * as THREE from "three";
 import { PEEK, clock, getEngine, useSymphony, type CameraPreset } from "../state/store";
 import { CHANDELIER_LIGHTS, HALL, Hall } from "./Hall";
 import { Orchestra } from "./Orchestra";
-import { sectionCentre } from "./seating";
+import { DustMotes, Snow } from "./Atmosphere";
+import { PODIUM, sectionCentre } from "./seating";
+import { phaseTime, stage } from "./stageState";
 
 type View = { pos: [number, number, number]; target: [number, number, number] };
 
@@ -29,7 +31,7 @@ function CameraDirector() {
   const preset = useSymphony((s) => s.camera);
   const performance = useSymphony((s) => s.performance);
   const camera = useThree((s) => s.camera);
-  const follow = useRef({ part: "", since: -99 });
+  const follow = useRef({ part: "", since: -99, phrase: -1, push: 0, shot: "" });
   const fwd = new THREE.Vector3();
 
   useEffect(() => {
@@ -39,38 +41,73 @@ function CameraDirector() {
     c.maxDistance = 40;
     c.smoothTime = 0.9;
     c.draggingSmoothTime = 0.15;
+    // Dev only: lets test scripts aim the camera (window.__cam.setLookAt(...)).
+    if (import.meta.env.DEV) (window as unknown as { __cam: CameraControls }).__cam = c;
   }, []);
 
   useEffect(() => {
     if (preset === "follow") {
-      follow.current = { part: "", since: -99 };
+      follow.current = { part: "", since: -99, phrase: -1, push: 0, shot: "" };
       return;
     }
     const v = VIEWS[preset];
     void controls.current.setLookAt(...v.pos, ...v.target, true);
   }, [preset]);
 
-  useFrame((state) => {
+  useFrame((state, dt) => {
     const t = clock.time;
     if (preset === "follow") {
-      // Cut to whichever melodic section is busiest, but not too often.
-      let best = follow.current.part || "vln1";
-      let bestScore = -1;
-      for (const id of MELODY_PARTS.filter((p) => performance.parts.has(p))) {
-        const a = performance.activity(id, t) + (id === follow.current.part ? 0.08 : 0);
-        if (a > bestScore) {
-          bestScore = a;
-          best = id;
+      const f = follow.current;
+      const c = controls.current;
+      const phase = stage.phase;
+      if (phase !== "music") {
+        // The ritual: the whole stage while tuning; the podium from the stalls for the bows.
+        const shot = phase === "tuning" || phase === "idle" ? "wide" : "podium";
+        if (f.shot !== shot) {
+          f.shot = shot;
+          f.part = "";
+          if (shot === "wide") void c.setLookAt(...VIEWS["grand-tier"].pos, ...VIEWS["grand-tier"].target, true);
+          else void c.setLookAt(PODIUM[0] + 1.6, PODIUM[1] + 1.9, PODIUM[2] + 5.2, PODIUM[0], PODIUM[1] + 1.45, PODIUM[2] - 0.6, true);
         }
-      }
-      if (best !== follow.current.part && t - follow.current.since > 4.5) {
-        follow.current = { part: best, since: t };
-        const [x, y, z] = sectionCentre(best);
+      } else {
+        // Follow the melody, cutting only where a phrase begins (and not twice in a row).
+        const starts = performance.phraseStarts;
+        let pi = -1;
+        while (pi + 1 < starts.length && starts[pi + 1] <= t + 0.15) pi++;
+        const newPhrase = pi !== f.phrase;
+        f.phrase = pi;
+        let best = f.part || "vln1";
+        let bestScore = -1;
+        for (const id of MELODY_PARTS.filter((p) => performance.parts.has(p))) {
+          const a = performance.activity(id, t) + (id === f.part ? 0.1 : 0);
+          if (a > bestScore) {
+            bestScore = a;
+            best = id;
+          }
+        }
+        const held = t - f.since;
+        const canCut = !f.part || (newPhrase && held > 7) || held > 22 || f.shot !== "music";
+        if (best !== f.part && canCut) {
+          f.part = best;
+          f.since = t;
+          f.shot = "music";
+        }
+        // Lean in as the music swells; ease back as it settles. Drift slowly around the section.
+        f.push += (stage.loudness - f.push) * (1 - Math.exp(-dt * 0.35));
+        const [x, y, z] = sectionCentre(f.part);
         const side = x < 0 ? -1 : 1;
-        void controls.current.setLookAt(x + side * 2.2 + 0.4, y + 0.9, z + 3.6, x * 0.85, y - 0.25, z, true);
+        const near = 1.08 - f.push * 0.22;
+        const drift = Math.sin(state.clock.elapsedTime * 0.05) * 0.5;
+        void c.setLookAt(
+          x + (side * 2.2 + 0.4 + drift) * near,
+          y + 0.9 * near + 0.15,
+          z + 3.6 * near,
+          x * 0.85,
+          y - 0.25,
+          z,
+          true,
+        );
       }
-      // Slow drift keeps the shot alive.
-      controls.current.azimuthAngle += Math.sin(state.clock.elapsedTime * 0.2) * 0.0004;
     }
 
     const engine = getEngine();
@@ -95,20 +132,51 @@ function Spot({ aim, ...props }: { aim: [number, number, number] } & Omit<JSX.In
   );
 }
 
-/** House lights dim when the music begins; the stage brightens. */
+/**
+ * House lights follow the ritual (dim for tuning, dark for the music, up
+ * again for the ovation); the stage light breathes with the orchestra's
+ * loudness; a spotlight finds the soloist when they play, and the conductor
+ * for the bows.
+ */
 function Lighting() {
-  const playing = useSymphony((s) => s.playing);
+  const quality = useSymphony((s) => s.quality);
+  const performance = useSymphony((s) => s.performance);
   const hemi = useRef<THREE.HemisphereLight>(null!);
   const chand = useRef<THREE.PointLight[]>([]);
   const key = useRef<THREE.SpotLight>(null!);
+  const soloSpot = useRef<THREE.SpotLight>(null!);
+  const podiumSpot = useRef<THREE.SpotLight>(null!);
   const level = useRef(1);
+  const glow = useRef(0);
+  const solo = useRef(0);
+  const soloAim = useMemo<[number, number, number]>(() => {
+    const [x, y, z] = sectionCentre("solo");
+    return [x, y - 0.3, z];
+  }, []);
 
   useFrame((_, dt) => {
-    level.current += ((playing ? 0.35 : 1) - level.current) * (1 - Math.exp(-dt * 0.8));
+    const phase = stage.phase;
+    const pt = phaseTime();
+    const house = phase === "idle" ? 1 : phase === "tuning" ? 0.62 : phase === "ovation" ? (pt > 2.2 ? 1 : 0.32) : 0.32;
+    level.current += (house - level.current) * (1 - Math.exp(-dt * (phase === "ovation" ? 0.5 : 0.8)));
     const l = level.current;
-    hemi.current.intensity = 0.35 + 0.55 * l;
-    chand.current.forEach((p) => p && (p.intensity = 40 + 110 * l));
-    key.current.intensity = 380 + (1 - l) * 260;
+    // Stage glow follows the music: fast up, slow down (the envelope is already smoothed).
+    const target = phase === "music" ? stage.loudness : phase === "poised" ? 0.25 : 0;
+    glow.current += (target - glow.current) * (1 - Math.exp(-dt * 2.5));
+    const g = glow.current;
+    hemi.current.intensity = 0.32 + 0.55 * l + g * 0.1;
+    chand.current.forEach((p) => p && (p.intensity = 34 + 116 * l));
+    key.current.intensity = 330 + (1 - l) * 230 + g * 260;
+
+    const playingSolo = phase === "music" && performance.parts.has("solo") ? performance.activity("solo", clock.time) : 0;
+    solo.current += (Math.min(1, playingSolo * 1.6) - solo.current) * (1 - Math.exp(-dt * 1.2));
+    stage.solo = solo.current;
+    soloSpot.current.intensity = solo.current * 420;
+    soloSpot.current.visible = solo.current > 0.01;
+    const bows = phase === "entrance" || phase === "poised" || (phase === "ovation" && pt < 7);
+    const ps = podiumSpot.current;
+    ps.intensity += ((bows ? 260 : 0) - ps.intensity) * (1 - Math.exp(-dt * 1.5));
+    ps.visible = ps.intensity > 1;
   });
 
   return (
@@ -124,7 +192,7 @@ function Lighting() {
         decay={1.6}
         color="#ffe3bd"
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={quality === "high" ? [2048, 2048] : [1024, 1024]}
         shadow-bias={-0.0002}
         shadow-normalBias={0.02}
         shadow-camera-near={4}
@@ -132,6 +200,8 @@ function Lighting() {
       />
       <Spot aim={LEFT_AIM} position={[-12, 12, 2]} angle={0.45} penumbra={0.9} intensity={160} distance={40} decay={1.6} color="#ffd6a8" />
       <Spot aim={RIGHT_AIM} position={[12, 12, 2]} angle={0.45} penumbra={0.9} intensity={160} distance={40} decay={1.6} color="#ffd6a8" />
+      <Spot ref={soloSpot} aim={soloAim} position={[soloAim[0] + 1.5, 13, soloAim[2] + 4]} angle={0.12} penumbra={0.7} intensity={0} distance={30} decay={1.4} color="#fff0d8" />
+      <Spot ref={podiumSpot} aim={PODIUM_AIM} position={[PODIUM[0] - 1, 13, PODIUM[2] + 5]} angle={0.11} penumbra={0.75} intensity={0} distance={30} decay={1.4} color="#ffeccc" />
       <pointLight position={[0, 9, -9]} intensity={50} distance={18} decay={1.8} color="#ffcf8a" />
       {CHANDELIER_LIGHTS.map((p, i) => (
         <pointLight key={i} ref={(el) => void (el && (chand.current[i] = el))} position={p} intensity={150} distance={30} decay={1.7} color="#ffd29a" />
@@ -141,6 +211,7 @@ function Lighting() {
 }
 
 const KEY_AIM: [number, number, number] = [0, 1.1, -4];
+const PODIUM_AIM: [number, number, number] = [PODIUM[0], PODIUM[1] + 0.8, PODIUM[2]];
 const LEFT_AIM: [number, number, number] = [2, 1.2, -5];
 const RIGHT_AIM: [number, number, number] = [-2, 1.2, -5];
 
@@ -169,12 +240,17 @@ function Effects() {
 
 export function Scene() {
   const quality = useSymphony((s) => s.quality);
+  // While the score view is up, the hall stays loaded but stops rendering.
+  const hidden = useSymphony((s) => s.view === "score");
   const [dpr, setDpr] = useState(1.5);
   return (
     <Canvas
+      frameloop={hidden ? "never" : "always"}
+      style={hidden ? { visibility: "hidden" } : undefined}
       shadows="percentage"
       flat
-      dpr={quality === "high" ? dpr : 1}
+      // Balanced keeps phones crisp but light: at most 1.5× pixels, less when the GPU struggles.
+      dpr={quality === "high" ? dpr : Math.min(dpr, 1.5, window.devicePixelRatio)}
       gl={{ antialias: false, powerPreference: "high-performance", stencil: false }}
       camera={{ position: VIEWS["grand-tier"].pos, fov: 42, near: 0.05, far: 120 }}
     >
@@ -192,11 +268,31 @@ export function Scene() {
         <Orchestra />
       </Suspense>
       <Lighting />
+      <DustMotes />
+      <Snow />
       <CameraDirector />
+      <AdaptiveFov />
       <Debug />
       {PEEK?.fx === false ? null : <Effects />}
     </Canvas>
   );
+}
+
+/**
+ * Keeps the stage's width in frame on tall (portrait) screens: the vertical
+ * field of view widens until the horizontal view matches a roughly square screen's.
+ */
+function AdaptiveFov() {
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const aspect = useThree((s) => s.size.width / s.size.height);
+  useEffect(() => {
+    const base = 42;
+    const minAspect = 1.05;
+    const fov = aspect >= minAspect ? base : THREE.MathUtils.radToDeg(2 * Math.atan((Math.tan(THREE.MathUtils.degToRad(base / 2)) * minAspect) / aspect));
+    camera.fov = Math.min(fov, 60);
+    camera.updateProjectionMatrix();
+  }, [camera, aspect]);
+  return null;
 }
 
 /** Exposes whole-frame renderer stats (all passes) for headless checks in peek mode. */

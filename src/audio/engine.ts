@@ -75,6 +75,10 @@ export class AudioEngine {
   private ctxStart = 0;
   private offset = 0;
   private _playing = false;
+  /** While a prelude (tuning) plays, the piece waits here. */
+  private main: Performance | null = null;
+  private preludeDone: ((completed: boolean) => void) | null = null;
+  private applauseBufs = new Map<ApplauseKind, Promise<AudioBuffer | null>>();
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: "playback" });
@@ -115,6 +119,124 @@ export class AudioEngine {
 
   get playing() {
     return this._playing;
+  }
+
+  /** True while a prelude (tuning) is sounding instead of the piece. */
+  get inPrelude() {
+    return this.preludeDone !== null;
+  }
+
+  /**
+   * Play another performance on the loaded instruments (the tuning), then
+   * return to the piece at its start. Resolves true when it finishes, false
+   * when cancelled. Its part ids must match the loaded piece's.
+   */
+  prelude(perf: Performance): Promise<boolean> {
+    this.cancelPrelude();
+    this.stop();
+    this.main = this.perf;
+    this.perf = perf;
+    return new Promise((resolve) => {
+      this.preludeDone = (completed) => {
+        this.preludeDone = null;
+        this.perf = this.main;
+        this.main = null;
+        this.offset = 0;
+        resolve(completed);
+      };
+      void this.play(0);
+    });
+  }
+
+  cancelPrelude() {
+    if (!this.preludeDone) return;
+    this.stop();
+    this.preludeDone(false);
+  }
+
+  /** Fetch and decode the applause recordings (call early; they're small). */
+  preloadApplause() {
+    for (const kind of Object.keys(APPLAUSE) as ApplauseKind[]) this.applauseBuffer(kind);
+  }
+
+  private applauseBuffer(kind: ApplauseKind): Promise<AudioBuffer | null> {
+    let p = this.applauseBufs.get(kind);
+    if (!p) {
+      p = fetch(APPLAUSE[kind].url)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status}`))))
+        .then((b) => this.ctx.decodeAudioData(b))
+        .catch((err) => {
+          console.warn("Applause unavailable:", err);
+          this.applauseBufs.delete(kind);
+          return null;
+        });
+      this.applauseBufs.set(kind, p);
+    }
+    return p;
+  }
+
+  /**
+   * Applause from the hall: the recording's own swell, held for `hold`
+   * seconds, then a crossfade into the recording's own natural dying-away.
+   * Returns a function that fades it out early.
+   */
+  applause(kind: ApplauseKind, hold: number): () => void {
+    const ctx = this.ctx;
+    const clip = APPLAUSE[kind];
+    const out = ctx.createGain();
+    out.gain.value = clip.gain;
+    out.connect(this.bus);
+    const sources: AudioBufferSourceNode[] = [];
+    let cancelled = false;
+
+    void this.applauseBuffer(kind).then((buf) => {
+      if (!buf || cancelled) return;
+      // The recordings are mono: a short inter-channel delay (the precedence
+      // effect) spreads the crowd across the hall; the reverb adds depth.
+      const merger = ctx.createChannelMerger(2);
+      const delay = ctx.createDelay(0.05);
+      delay.delayTime.value = 0.017;
+      const wide = ctx.createGain();
+      wide.gain.value = 0.92;
+      merger.connect(out);
+
+      const t = ctx.currentTime + 0.02;
+      const h = Math.max(0.3, Math.min(hold, clip.tailAt - 0.5));
+      const xf = 0.9;
+      const voice = (offset: number, at: number) => {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const g = ctx.createGain();
+        src.connect(g);
+        g.connect(merger, 0, 0);
+        g.connect(delay).connect(wide).connect(merger, 0, 1);
+        src.start(at, offset);
+        sources.push(src);
+        return g.gain;
+      };
+      const head = voice(0, t);
+      head.setValueAtTime(1, t + h);
+      head.linearRampToValueAtTime(0, t + h + xf);
+      const tail = voice(clip.tailAt, t + h);
+      tail.setValueAtTime(0, t + h);
+      tail.linearRampToValueAtTime(1, t + h + xf);
+      sources[0].stop(t + h + xf + 0.05);
+    });
+
+    return () => {
+      cancelled = true;
+      const n = ctx.currentTime;
+      out.gain.cancelScheduledValues(n);
+      out.gain.setTargetAtTime(0, n, 0.25);
+      for (const src of sources) {
+        try {
+          src.stop(n + 1.5);
+        } catch {
+          /* already stopped */
+        }
+      }
+      window.setTimeout(() => out.disconnect(), 2000);
+    };
   }
 
   /** Current position in the piece, in seconds. */
@@ -234,6 +356,14 @@ export class AudioEngine {
     if (!this.perf || !this._playing) return;
     const now = this.time;
     if (now >= this.perf.duration) {
+      if (this.preludeDone) {
+        // Let the last tuning notes ring; the piece starts from the top.
+        if (this.timer !== null) window.clearInterval(this.timer);
+        this.timer = null;
+        this._playing = false;
+        this.preludeDone(true);
+        return;
+      }
       this.offset = this.perf.duration;
       this.stop();
       this.onEnded?.();
@@ -272,6 +402,19 @@ export class AudioEngine {
     this.stopVoices();
   }
 }
+
+export type ApplauseKind = "entrance" | "ovation";
+
+/**
+ * Recorded applause (CC0, BigSoundBank, Joseph Sardin; see scores/SOURCES.md).
+ * `tailAt`: where the recording's applause begins to die away.
+ */
+const APPLAUSE: Record<ApplauseKind, { url: string; tailAt: number; gain: number }> = {
+  // "Applause: 150 people" (s0020): a warm welcome for the conductor.
+  entrance: { url: "/audio/applause-entrance.m4a", tailAt: 22, gain: 0.8 },
+  // "Applause: 600 People" (s0021): the full hall at the end.
+  ovation: { url: "/audio/applause-ovation.m4a", tailAt: 20.8, gain: 0.95 },
+};
 
 /**
  * A synthetic concert-hall impulse response: sparse early reflections, then

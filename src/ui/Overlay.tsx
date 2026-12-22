@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PROGRAMMES } from "../music/library";
 import { barPosition } from "../music/meter";
 import { useCommissions } from "../state/commissions";
 import { CAMERA_PRESETS, PEEK, clock, useSymphony } from "../state/store";
+import { isCompact, useDeviceIntegration } from "./device";
 import { Maestro } from "./Maestro";
+import { FEATURES } from "../flags";
 
 /** Re-render at a modest rate with the playback clock (not every frame). */
 function useClockTime(hz = 12) {
@@ -40,9 +42,12 @@ function Lobby() {
         </p>
         {loading ? (
           <div className="tuning">
-            <p>The orchestra is tuning…</p>
+            <p>The musicians take their seats…</p>
             <div className="bar">
-              <div className="bar__fill" style={{ width: `${Math.round(progress * 100)}%` }} />
+              <div
+                className="bar__fill"
+                style={{ width: `${Math.round(progress * 100)}%` }}
+              />
             </div>
           </div>
         ) : (
@@ -51,7 +56,9 @@ function Lobby() {
           </button>
         )}
         {error && <p className="error">{error}</p>}
-        <p className="fineprint">Best enjoyed with headphones: the sound follows your seat in the hall.</p>
+        <p className="fineprint">
+          Best enjoyed with headphones: the sound follows your seat in the hall.
+        </p>
       </div>
     </div>
   );
@@ -62,8 +69,15 @@ function Programme({ open, onClose }: { open: boolean; onClose: () => void }) {
   const selectScore = useSymphony((s) => s.selectScore);
   const [about, setAbout] = useState(false);
   return (
-    <aside className={`panel programme ${open ? "is-open" : ""}`} aria-hidden={!open}>
-      <button className="panel__close" onClick={onClose} aria-label="Close programme">
+    <aside
+      className={`panel programme ${open ? "is-open" : ""}`}
+      aria-hidden={!open}
+    >
+      <button
+        className="panel__close"
+        onClick={onClose}
+        aria-label="Close programme"
+      >
         ×
       </button>
       {PROGRAMMES.map((p) => (
@@ -72,9 +86,24 @@ function Programme({ open, onClose }: { open: boolean; onClose: () => void }) {
           <h2>{p.title}</h2>
           <ol className="works">
             {p.entries.map((e) => (
-              <li key={e.id} className={e.score ? (e.score.id === score.id ? "is-current" : "is-ready") : "is-pending"}>
+              <li
+                key={e.id}
+                className={
+                  e.score
+                    ? e.score.id === score.id
+                      ? "is-current"
+                      : "is-ready"
+                    : "is-pending"
+                }
+              >
                 {e.score ? (
-                  <button className="works__pick" onClick={() => void selectScore(e.score!)}>
+                  <button
+                    className="works__pick"
+                    onClick={() => {
+                      void selectScore(e.score!);
+                      if (isCompact()) onClose(); // on a phone, show the orchestra
+                    }}
+                  >
                     <span className="works__title">{e.title}</span>
                     <span className="works__meta">
                       {e.composer} · {e.note}
@@ -83,7 +112,10 @@ function Programme({ open, onClose }: { open: boolean; onClose: () => void }) {
                 ) : (
                   <>
                     <span className="works__title">{e.title}</span>
-                    <span className="works__meta" title="The music is public domain, but no openly licensed digital edition of the score could be found to import yet.">
+                    <span
+                      className="works__meta"
+                      title="The music is public domain, but no openly licensed digital edition of the score could be found to import yet."
+                    >
                       {e.composer} · in rehearsal (awaiting an open edition)
                     </span>
                   </>
@@ -93,7 +125,7 @@ function Programme({ open, onClose }: { open: boolean; onClose: () => void }) {
           </ol>
         </section>
       ))}
-      <Commissions />
+      {FEATURES.maestro && <Commissions onPicked={onClose} />}
       <div className="rule rule--left" />
       <h3>
         {score.title} <span className="key">in {score.key}</span>
@@ -102,7 +134,11 @@ function Programme({ open, onClose }: { open: boolean; onClose: () => void }) {
         {score.composer} ({score.composerDates}) · {score.era}
       </p>
       <p className="note">{score.programNote}</p>
-      <button className="linkish" onClick={() => setAbout((a) => !a)}>
+      <button
+        className="linkish"
+        onClick={() => setAbout((a) => !a)}
+        aria-expanded={about}
+      >
         {about ? "Hide" : "About"} this edition
       </button>
       {about && (
@@ -119,7 +155,7 @@ function Programme({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
-function Commissions() {
+function Commissions({ onPicked }: { onPicked: () => void }) {
   const { commissions, remove } = useCommissions();
   const score = useSymphony((s) => s.score);
   const selectScore = useSymphony((s) => s.selectScore);
@@ -129,15 +165,32 @@ function Commissions() {
       <p className="eyebrow">Composed for you</p>
       <ol className="works">
         {commissions.map(({ score: c, brief }) => (
-          <li key={c.id} className={c.id === score.id ? "is-current" : "is-ready"}>
-            <button className="works__pick" onClick={() => void selectScore(c)}>
+          <li
+            key={c.id}
+            className={c.id === score.id ? "is-current" : "is-ready"}
+          >
+            <button
+              className="works__pick"
+              onClick={() => {
+                void selectScore(c);
+                if (isCompact()) onPicked();
+              }}
+            >
               <span className="works__title">{c.title}</span>
               <span className="works__meta">
-                {c.key} · “{brief.prompt.length > 40 ? brief.prompt.slice(0, 40) + "…" : brief.prompt}”
+                {c.key} · “
+                {brief.prompt.length > 40
+                  ? brief.prompt.slice(0, 40) + "…"
+                  : brief.prompt}
+                ”
               </span>
             </button>
             {c.id !== score.id && (
-              <button className="works__remove" onClick={() => remove(c.id)} aria-label={`Remove ${c.title}`}>
+              <button
+                className="works__remove"
+                onClick={() => remove(c.id)}
+                aria-label={`Remove ${c.title}`}
+              >
                 ×
               </button>
             )}
@@ -150,10 +203,16 @@ function Commissions() {
 
 function Caption() {
   const t = useClockTime(6);
-  const { performance, score, playing } = useSymphony();
+  const { performance, score, playing, phase } = useSymphony();
   const beat = performance.tempo.secToBeat(t);
-  const current = [...score.annotations].reverse().find((a) => a.beat <= beat + 0.01);
-  const show = (playing || t > 0) && current && beat - current.beat < 9;
+  const current = [...score.annotations]
+    .reverse()
+    .find((a) => a.beat <= beat + 0.01);
+  const show =
+    phase === "music" &&
+    (playing || t > 0) &&
+    current &&
+    beat - current.beat < 9;
   return (
     <div className={`caption ${show ? "is-shown" : ""}`} key={current?.beat}>
       {current?.text}
@@ -163,15 +222,52 @@ function Caption() {
 
 function Transport() {
   const t = useClockTime(12);
-  const { performance, score, playing, toggle, seek, volume, setVolume, quality, setQuality, switching, progress } = useSymphony();
+  const {
+    performance,
+    score,
+    playing,
+    phase,
+    toggle,
+    seek,
+    volume,
+    setVolume,
+    quality,
+    setQuality,
+    switching,
+    progress,
+  } = useSymphony();
+  const ritual =
+    phase === "tuning" || phase === "entrance" || phase === "poised";
+  const ritualText =
+    phase === "tuning"
+      ? "The orchestra tunes to the A"
+      : phase === "entrance"
+        ? "Applause for the conductor"
+        : phase === "poised"
+          ? "The baton rises\u2026"
+          : phase === "ovation"
+            ? "Bravo! Applause from the hall"
+            : null;
   const [scrub, setScrub] = useState<number | null>(null);
   const shown = scrub ?? t;
-  const beat = performance.tempo.secToBeat(Math.min(shown, performance.duration));
-  const bar = Math.min(barPosition(score.meter, beat).bar, barPosition(score.meter, score.lengthBeats - 1e-3).bar);
+  const beat = performance.tempo.secToBeat(
+    Math.min(shown, performance.duration),
+  );
+  const bar = Math.min(
+    barPosition(score.meter, beat).bar,
+    barPosition(score.meter, score.lengthBeats - 1e-3).bar,
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLButtonElement)) {
+      if (
+        e.code === "Space" &&
+        !(
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement ||
+          e.target instanceof HTMLButtonElement
+        )
+      ) {
         e.preventDefault();
         toggle();
       }
@@ -182,8 +278,18 @@ function Transport() {
 
   return (
     <div className="transport panel">
-      <button className="play" onClick={toggle} disabled={switching} aria-label={playing ? "Pause" : "Play"}>
-        {playing ? (
+      <button
+        className="play"
+        onClick={toggle}
+        disabled={switching}
+        aria-label={ritual ? "Skip to the music" : playing ? "Pause" : "Play"}
+        title={ritual ? "Skip to the music" : undefined}
+      >
+        {ritual ? (
+          <svg viewBox="0 0 24 24" width="22" height="22">
+            <path d="M5 6v12l8.5-6zM13.5 6v12l8.5-6z" />
+          </svg>
+        ) : playing ? (
           <svg viewBox="0 0 24 24" width="22" height="22">
             <rect x="6" y="5" width="4" height="14" rx="1" />
             <rect x="14" y="5" width="4" height="14" rx="1" />
@@ -200,7 +306,16 @@ function Transport() {
             <strong>{score.title}</strong> · {score.composer}
           </span>
           <span className="transport__time">
-            {switching ? `The orchestra is tuning… ${Math.round(progress * 100)}%` : `Bar ${bar} · ${fmt(shown)} / ${fmt(performance.duration)}`}
+            {switching ? (
+              `Bringing in the instruments… ${Math.round(progress * 100)}%`
+            ) : ritualText ? (
+              <span className="transport__ritual">{ritualText}</span>
+            ) : (
+              <>
+                <span className="transport__bar">Bar {bar} · </span>
+                {fmt(shown)} / {fmt(performance.duration)}
+              </>
+            )}
           </span>
         </div>
         <input
@@ -210,7 +325,9 @@ function Transport() {
           max={performance.duration}
           step={0.05}
           value={shown}
-          style={{ ["--p" as string]: `${(shown / performance.duration) * 100}%` }}
+          style={{
+            ["--p" as string]: `${(shown / performance.duration) * 100}%`,
+          }}
           onChange={(e) => setScrub(Number(e.target.value))}
           onPointerUp={() => {
             if (scrub !== null) seek(scrub);
@@ -229,9 +346,22 @@ function Transport() {
             <path d="M4 9h4l5-4v14l-5-4H4z" />
             <path d="M16 8.5a5 5 0 0 1 0 7" fill="none" strokeWidth="1.6" />
           </svg>
-          <input type="range" min={0} max={1.2} step={0.01} value={volume} onChange={(e) => setVolume(Number(e.target.value))} aria-label="Volume" />
+          <input
+            type="range"
+            min={0}
+            max={1.2}
+            step={0.01}
+            value={volume}
+            onChange={(e) => setVolume(Number(e.target.value))}
+            aria-label="Volume"
+          />
         </label>
-        <button className="chip" onClick={() => setQuality(quality === "high" ? "balanced" : "high")} title="Rendering quality">
+        <BannerToggle />
+        <button
+          className="chip"
+          onClick={() => setQuality(quality === "high" ? "balanced" : "high")}
+          title="Rendering quality"
+        >
           {quality === "high" ? "Lavish" : "Balanced"}
         </button>
       </div>
@@ -239,17 +369,95 @@ function Transport() {
   );
 }
 
+/** Short seat names for the phone layout's chip row. */
+const SHORT_SEAT: Record<string, string> = {
+  "grand-tier": "Grand Tier",
+  stalls: "Stalls",
+  box: "Royal Box",
+  podium: "Podium",
+  cellos: "Cellos",
+  brass: "Brass",
+  follow: "Follow",
+};
+
 function Seats() {
+  const scoreView = useSymphony((s) => s.view === "score");
   const { camera, setCamera } = useSymphony();
+  const nav = useRef<HTMLElement>(null);
+  // In the phone layout the seats are a horizontal row: keep the chosen one in view.
+  useEffect(() => {
+    const el = nav.current;
+    const active = el?.querySelector<HTMLElement>(".is-active");
+    if (!el || !active || el.scrollWidth <= el.clientWidth) return;
+    el.scrollTo({
+      left: active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2,
+      behavior: "smooth",
+    });
+  }, [camera]);
+  if (scoreView) return null;
   return (
-    <nav className="seats panel" aria-label="Choose your seat">
+    <nav className="seats panel" aria-label="Choose your seat" ref={nav}>
       <p className="eyebrow">Your seat</p>
       {CAMERA_PRESETS.map((c) => (
-        <button key={c.id} className={camera === c.id ? "is-active" : ""} onClick={() => setCamera(c.id)}>
-          {c.label}
+        <button
+          key={c.id}
+          className={camera === c.id ? "is-active" : ""}
+          onClick={() => setCamera(c.id)}
+          aria-pressed={camera === c.id}
+        >
+          <span className="seat__long">{c.label}</span>
+          <span className="seat__short" aria-hidden="true">
+            {SHORT_SEAT[c.id] ?? c.label}
+          </span>
         </button>
       ))}
     </nav>
+  );
+}
+
+/** Shows or hides the strip of lit score along the bottom of the hall. */
+function BannerToggle() {
+  const banner = useSymphony((s) => s.banner);
+  const setBanner = useSymphony((s) => s.setBanner);
+  const view = useSymphony((s) => s.view);
+  if (view === "score") return null;
+  return (
+    <button
+      className={`chip chip--icon ${banner ? "is-on" : ""}`}
+      onClick={() => setBanner(!banner)}
+      aria-pressed={banner}
+      aria-label={banner ? "Hide the score strip" : "Show the score strip"}
+      title={banner ? "Hide the score strip" : "Show the score strip"}
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path d="M2 7h20M2 10.5h20M2 14h20M2 17.5h20" strokeWidth="1" fill="none" />
+        <ellipse cx="9" cy="15.7" rx="2.3" ry="1.6" transform="rotate(-20 9 15.7)" />
+        <path d="M11.1 15.3V5.5" strokeWidth="1.2" fill="none" />
+      </svg>
+    </button>
+  );
+}
+
+function ViewToggle() {
+  const view = useSymphony((s) => s.view);
+  const setView = useSymphony((s) => s.setView);
+  const score = view === "score";
+  return (
+    <button
+      className="btn btn--ghost"
+      onClick={() => setView(score ? "hall" : "score")}
+      aria-pressed={score}
+    >
+      {score ? (
+        <>
+          <span className="wide-only">Back to the </span>Hall
+        </>
+      ) : (
+        <>
+          <span className="wide-only">The </span>Score
+        </>
+      )}
+    </button>
   );
 }
 
@@ -258,24 +466,65 @@ export function Overlay() {
   if (PEEK) return null;
   const [programmeOpen, setProgrammeOpen] = useState(false);
   const [maestroOpen, setMaestroOpen] = useState(false);
+  useDeviceIntegration();
+  // One sheet at a time: on a phone they share the whole screen.
+  const openProgramme = () => {
+    setProgrammeOpen((o) => !o);
+    setMaestroOpen(false);
+  };
+  const openMaestro = () => {
+    setMaestroOpen((o) => !o);
+    setProgrammeOpen(false);
+  };
   return (
     <>
       <Lobby />
       {status === "ready" && (
-        <div className="hud">
+        <div
+          className={`hud ${programmeOpen || maestroOpen ? "hud--sheet" : ""}`}
+        >
           <header className="masthead">
-            <button className="btn btn--ghost" onClick={() => setProgrammeOpen((o) => !o)}>
-              {programmeOpen ? "Close programme" : "Programme"}
+            <button
+              className="btn btn--ghost"
+              onClick={openProgramme}
+              aria-expanded={programmeOpen}
+            >
+              {programmeOpen ? (
+                <>
+                  Close<span className="wide-only"> programme</span>
+                </>
+              ) : (
+                "Programme"
+              )}
             </button>
-            <button className="btn btn--ghost btn--maestro" onClick={() => setMaestroOpen((o) => !o)}>
-              {maestroOpen ? "Close" : "✦ Ask the Maestro"}
-            </button>
+            {FEATURES.maestro && (
+              <button
+                className="btn btn--ghost btn--maestro"
+                onClick={openMaestro}
+                aria-expanded={maestroOpen}
+              >
+                {maestroOpen ? (
+                  "Close"
+                ) : (
+                  <>
+                    ✦ <span className="wide-only">Ask the </span>Maestro
+                  </>
+                )}
+              </button>
+            )}
+            <ViewToggle />
             <div className="masthead__title">
-              <span className="crest crest--sm">✦</span> The Virtual Symphony
+              <span className="crest crest--sm">✦</span>
+              <span className="masthead__name"> The Virtual Symphony</span>
             </div>
           </header>
-          <Programme open={programmeOpen} onClose={() => setProgrammeOpen(false)} />
-          <Maestro open={maestroOpen} onClose={() => setMaestroOpen(false)} />
+          <Programme
+            open={programmeOpen}
+            onClose={() => setProgrammeOpen(false)}
+          />
+          {FEATURES.maestro && (
+            <Maestro open={maestroOpen} onClose={() => setMaestroOpen(false)} />
+          )}
           <Seats />
           <Caption />
           <Transport />

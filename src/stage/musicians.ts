@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Performance, type PartTimeline } from "../music/performance";
 import { barPosition } from "../music/meter";
 import { Figure } from "./figure";
+import { CEREMONY, phaseTime, ramp, stage } from "./stageState";
 import {
   CONTACT,
   GEO,
@@ -33,6 +34,75 @@ import { mergeStatic } from "./merge";
  */
 
 const damp = (cur: number, target: number, rate: number, dt: number) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
+
+/**
+ * What every player does besides playing: watching the conductor before an
+ * entry and during the ceremony, glancing up now and then, swaying with the
+ * music (more when it's loud), and instruments up or down with the ritual.
+ */
+class Presence {
+  /** 0 = eyes on the music, 1 = looking at the conductor. */
+  watch = 0;
+  /** A glance across to the desk partner (−1 … 1). */
+  partner = 0;
+  /** Sideways sway (radians) and forward lean, already scaled by loudness. */
+  sway = 0;
+  lean = 0;
+  /** Yaw (player frame) toward the podium. */
+  podiumYaw = 0;
+  private side: number;
+  private period: number;
+
+  constructor(private seed: number) {
+    this.side = seed % 2 ? 1 : -1;
+    this.period = seed % 3 === 0 ? 2 : 1; // some sway each bar, some each half bar
+  }
+
+  /** `gap`: seconds to the next note; `rest`: seconds since the last one ended (Infinity if none yet). */
+  update(t: number, dt: number, gap: number, rest: number, engage: number) {
+    const ph = stage.phase;
+    let w = 0;
+    // Coming in after a rest: look up to catch the beat.
+    if (gap < 1.2 && rest > 1.8) w = 1;
+    if (ph === "poised") w = 1;
+    else if (ph === "entrance" || ph === "ovation") w = 0.75;
+    // Now and then, a glance up while playing.
+    const cycle = t / 6.5 + this.seed * 0.37;
+    const slot = Math.floor(cycle);
+    const lucky = Math.abs(Math.sin(slot * 12.9898 + this.seed * 78.233) * 43758.5453) % 1 < 0.22;
+    if (ph === "music" && lucky && cycle - slot < 0.16) w = Math.max(w, 0.55);
+    this.watch = damp(this.watch, w, w > this.watch ? 6 : 2.2, dt);
+
+    // Resting for a while: an occasional word (glance) with the desk partner.
+    const chat = (ph === "music" || ph === "idle") && rest > 6 && gap > 4 && Math.sin(t * 0.21 + this.seed) > 0.7;
+    this.partner = damp(this.partner, chat ? this.side : 0, 2, dt);
+
+    // Sway with the pulse, wider and deeper when the orchestra is loud.
+    const bars = stage.beat / (stage.beatsPerBar / this.period);
+    const amp = (0.008 + 0.034 * stage.loudness) * engage;
+    this.sway = damp(this.sway, Math.sin(Math.PI * bars + this.seed) * amp, 6, dt);
+    this.lean = damp(this.lean, stage.loudness * 0.05 * engage, 1.5, dt);
+  }
+}
+
+/**
+ * Whether the ritual has the instruments up. `natural` is the player's own
+ * judgement from the notes; `gap` and `rest` as for Presence.
+ */
+function ceremonialEngage(natural: boolean, gap: number, rest: number): boolean {
+  switch (stage.phase) {
+    case "idle":
+    case "entrance":
+      return false;
+    case "poised":
+      return gap < 8;
+    case "ovation":
+      // The final chord held a moment in the silence, then instruments down.
+      return phaseTime() < 2 && rest < 5;
+    default:
+      return natural;
+  }
+}
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const AXIS_X = new THREE.Vector3(1, 0, 0);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
@@ -173,6 +243,7 @@ export class StringPlayer {
   private stringAngle = 0;
   private lastT = 0;
   private jitter: number;
+  readonly presence: Presence;
 
   // scratch
   private q = new THREE.Quaternion();
@@ -190,7 +261,7 @@ export class StringPlayer {
 
   constructor(
     kind: StringKind,
-    private tl: PartTimeline,
+    public tl: PartTimeline,
     private seed: number,
     opts: { standing?: boolean } = {},
   ) {
@@ -201,6 +272,7 @@ export class StringPlayer {
     this.inst = buildBowedInstrument(this.rig.scale, this.rig.deep, this.rig.endpin);
     this.bow = buildBow(this.rig.bowLength);
     this.root.add(this.fig.root, this.inst, this.bow);
+    this.presence = new Presence(seed);
     // Players in a section are never perfectly together; neither are these.
     this.jitter = ((seed * 9301 + 49297) % 233280) / 233280 * 0.025 - 0.0125;
   }
@@ -220,9 +292,13 @@ export class StringPlayer {
     const gapToNext = next ? next.t0 - t : Infinity;
     const sinceEnd = s ? t - s.t1 : Infinity;
 
-    const playing = active || gapToNext < 1.6 || sinceEnd < 1.2;
+    const playing = ceremonialEngage(active || gapToNext < 1.6 || sinceEnd < 1.2, gapToNext, sinceEnd);
     this.engage = damp(this.engage, playing ? 1 : 0, 2.6, dt);
-    this.lift = damp(this.lift, active || gapToNext < 0.25 ? 0 : 1, 10, dt);
+    // Bow off the string between strokes, and held just above it after the final chord.
+    const onString = (active || gapToNext < 0.25) && stage.phase !== "ovation" && stage.phase !== "entrance";
+    this.lift = damp(this.lift, onString ? 0 : 1, stage.phase === "ovation" ? 3 : 10, dt);
+    const pres = this.presence;
+    pres.update(t, dt, gapToNext, sinceEnd, this.engage);
 
     const [lo, hi] = rig.bowRange;
     let targetPos = this.bowPos;
@@ -255,13 +331,19 @@ export class StringPlayer {
 
     // --- Body ----------------------------------------------------------------
     const e = this.engage;
-    const sway = Math.sin(t * 0.75 + this.seed) * 0.022 * e;
     const fig = this.fig;
-    fig.torso.rotation.set(0.05 * e + Math.sin(t * 1.1 + this.seed * 2) * 0.012 * e, 0, sway);
+    const breath = 0.5 + 0.5 * Math.sin(globalThis.performance.now() / 1000 * (1.3 + (this.seed % 5) * 0.06) + this.seed);
+    fig.breathe(breath * 0.35);
+    fig.torso.rotation.set(0.05 * e + pres.lean + Math.sin(t * 1.1 + this.seed * 2) * 0.008 * e, pres.partner * 0.06, pres.sway);
+    // Head: on the music (or the chinrest), up toward the conductor when watching.
+    const w = pres.watch;
+    const lookYaw = pres.podiumYaw + pres.partner * 0.7;
     if (rig.onBody) {
-      fig.head.rotation.set(0.16 * e, 0.32 * e, -0.26 * e);
+      // Chin on the instrument: the eyes do most of the work, the head lifts a little.
+      fig.head.rotation.set(0.16 * e - w * 0.12, 0.32 * e + (lookYaw - 0.32 * e) * w * 0.35, -0.26 * e * (1 - w * 0.25));
     } else {
-      fig.head.rotation.set(0.12 + 0.05 * e, 0.12 * e, -0.05 * e);
+      const look = Math.max(w, Math.abs(pres.partner));
+      fig.head.rotation.set((0.12 + 0.05 * e) * (1 - look) - 0.06 * w, 0.12 * e * (1 - look) + lookYaw * look, -0.05 * e * (1 - look));
     }
 
     // --- Instrument pose -------------------------------------------------
@@ -335,7 +417,9 @@ export class HarpsichordStation {
   static LOW = 29; // F1
   static HIGH = 84; // C6
 
-  constructor(private tl: PartTimeline, seed: number) {
+  readonly presence = new Presence(21);
+
+  constructor(public tl: PartTimeline, seed: number) {
     const top = 0.95;
     const caseH = 0.26;
 
@@ -493,8 +577,14 @@ export class HarpsichordStation {
     r.z = 0.5;
     this.fig.reach(0, l, new THREE.Vector3(1, -0.6, -0.2));
     this.fig.reach(1, r, new THREE.Vector3(-1, -0.6, -0.2));
-    this.fig.torso.rotation.set(0.12, (this.lh.x + this.rh.x) * 0.25, Math.sin(t * 0.7) * 0.015);
-    this.fig.head.rotation.set(0.3, 0, 0);
+    const ni = Performance.lastStarted(notes, t);
+    const nextN = notes[ni + 1];
+    const gap = nextN ? nextN.t0 - t : Infinity;
+    const rest = ni >= 0 ? t - notes[ni].t1 : Infinity;
+    const pres = this.presence;
+    pres.update(t, dt, gap, rest, count || lowest < Infinity ? 1 : 0.3);
+    this.fig.torso.rotation.set(0.12 + pres.lean, (this.lh.x + this.rh.x) * 0.25, pres.sway + Math.sin(t * 0.7) * 0.008);
+    this.fig.head.rotation.set(0.3 * (1 - pres.watch) - 0.05 * pres.watch, pres.podiumYaw * pres.watch, 0);
   }
 }
 
@@ -509,6 +599,19 @@ export class Conductor {
   private look = 0;
   private entries: { t: number; yaw: number }[];
   private endBeat: number;
+  /** Ceremony: turned toward the hall (0 = facing the orchestra, π = the audience), and the depth of the bow. */
+  private turn = 0;
+  private bow = 0;
+  private armsUp = 0;
+
+  private sideR = v3(-0.23, 0.97, 0.07);
+  private sideL = v3(0.23, 0.97, 0.07);
+  private hangR = v3(-0.25, -0.2, -1);
+  private hangL = v3(0.25, -0.2, -1);
+  private poleR = new THREE.Vector3();
+  private poleL = new THREE.Vector3();
+  private sweepL = v3(0.62, 1.28, -0.05);
+  private batonDown = v3(-0.15, -1, 0.35).normalize();
 
   /**
    * Beat patterns. Ictus points in the conductor's own view (x = to their
@@ -536,7 +639,7 @@ export class Conductor {
     this.root.add(this.fig.root);
     this.baton = new THREE.Mesh(GEO.cyl, mat.baton);
     this.baton.castShadow = true;
-    this.root.add(this.baton);
+    this.fig.root.add(this.baton);
     this.endBeat = perf.score.lengthBeats - 4;
     this.entries = [...perf.parts.values()]
       .filter((p) => p.notes.length && entryYaw[p.part.id] !== undefined)
@@ -547,7 +650,9 @@ export class Conductor {
     const dt = Math.min(0.1, Math.abs(t - this.lastT)) || 1 / 60;
     this.lastT = t;
     const beat = this.perf.tempo.secToBeat(t);
-    const started = playing || t > 0.01;
+    const phase = stage.phase;
+    const pt = phaseTime();
+    const started = phase === "music" && (playing || t > 0.01);
 
     // Dynamic level steers the size of the beat.
     let vel = 0;
@@ -561,10 +666,37 @@ export class Conductor {
     }
     const amp = 0.7 + (parts ? vel / parts : 0.5) * 0.65;
 
+    // The ritual: turn to the hall and bow at the entrance and the ovation; arms raised when poised.
+    let turnTo = 0;
+    let bowTo = 0;
+    let up = 1;
+    if (phase === "entrance") {
+      const E = CEREMONY.entrance;
+      turnTo = pt < E - 1.5 ? Math.PI : 0;
+      bowTo = ramp(pt, 1.2, 1.8) * (1 - ramp(pt, 2.5, 3.1));
+      up = 0;
+    } else if (phase === "ovation") {
+      turnTo = pt > 0.8 ? Math.PI : 0;
+      // Two bows, the second deeper; then a sweep of the arm to share it with the orchestra.
+      bowTo = ramp(pt, 2.0, 2.5) * (1 - ramp(pt, 3.1, 3.6)) * 0.8 + ramp(pt, 4.9, 5.5) * (1 - ramp(pt, 6.3, 6.9));
+      up = pt < 0.8 ? 1 - pt / 0.8 : 0;
+    } else if (phase === "idle" || phase === "tuning") {
+      up = 0;
+    }
+    this.turn = damp(this.turn, turnTo, 2.4, dt);
+    this.bow = damp(this.bow, bowTo, 5, dt);
+    this.armsUp = damp(this.armsUp, up, 3, dt);
+    this.fig.root.rotation.y = this.turn;
+
     let cx = 0;
     let cy = 0.12;
-    if (!started) {
-      cy = 0.22; // poised, arms raised before the downbeat
+    if (phase === "poised") {
+      // Arms raised, then the preparatory beat: up, and down into the downbeat.
+      const prep = Math.min(CEREMONY.poised - 0.2, 60 / (this.perf.tempo.bpmAt(0) || 80));
+      const u = Math.max(0, 1 - (CEREMONY.poised - pt) / prep);
+      cy = 0.22 + Math.sin(Math.PI * u) * 0.12 - u * u * 0.46;
+    } else if (!started) {
+      cy = 0.22;
     } else if (beat < this.endBeat) {
       // Beat the pattern for the current time signature.
       const pos = barPosition(this.perf.score.meter, beat);
@@ -590,13 +722,25 @@ export class Conductor {
     }
 
     // Conductor faces +z locally; their right is −x.
+    const a = this.armsUp;
     const right = new THREE.Vector3(-0.14 - cx, 1.42 + cy, 0.38 + Math.abs(cy) * 0.1);
     const left = new THREE.Vector3(0.16 + cx * 0.35, 1.36 + cy * 0.5 + (amp - 1) * 0.15, 0.34);
-    const hand = this.fig.reach(1, right, new THREE.Vector3(-1, -0.8, -0.3));
-    this.fig.reach(0, left, new THREE.Vector3(1, -0.8, -0.3));
+    // Arms lowered: hands by the sides, baton pointing down along the leg.
+    right.lerp(this.sideR, 1 - a);
+    left.lerp(this.sideL, 1 - a);
+    if (phase === "ovation") {
+      // Left arm sweeps out toward the orchestra behind them.
+      const sweep = ramp(pt, 3.5, 4.1) * (1 - ramp(pt, 4.6, 5.0));
+      left.lerp(this.sweepL, sweep);
+    }
+    // Raised, the elbows point out and down; lowered, the arms hang with elbows behind.
+    this.poleR.set(-1, -0.8, -0.3).lerp(this.hangR, 1 - a);
+    this.poleL.set(1, -0.8, -0.3).lerp(this.hangL, 1 - a);
+    const hand = this.fig.reach(1, right, this.poleR);
+    this.fig.reach(0, left, this.poleL);
 
-    // Baton extends forward and slightly up from the right hand.
-    const dir = new THREE.Vector3(0.12 + cx * 0.3, 0.25 + cy * 0.6, 1).normalize();
+    // Baton extends forward and slightly up from the right hand (down along the leg when resting).
+    const dir = new THREE.Vector3(0.12 + cx * 0.3, 0.25 + cy * 0.6, 1).normalize().lerp(this.batonDown, 1 - a).normalize();
     const tip = hand.clone().addScaledVector(dir, 0.38);
     this.baton.position.addVectors(hand, tip).multiplyScalar(0.5);
     this.baton.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
@@ -606,8 +750,9 @@ export class Conductor {
     let yaw = Math.sin(t * 0.35) * 0.35;
     for (const e of this.entries) if (t > e.t - 1.5 && t < e.t + 3) yaw = e.yaw;
     this.look = damp(this.look, yaw, 3, dt);
-    this.fig.head.rotation.set(0.12 + (started ? Math.sin(beat * Math.PI * 2) * 0.02 : 0), this.look, 0);
-    this.fig.torso.rotation.set(0.04 + (amp - 1) * 0.08, this.look * 0.35, 0);
+    const look = this.look * (1 - this.bow) * (phase === "music" || phase === "poised" || phase === "tuning" ? 1 : 0.3);
+    this.fig.head.rotation.set(0.12 + (started ? Math.sin(beat * Math.PI * 2) * 0.02 : 0) + this.bow * 0.35, look, 0);
+    this.fig.torso.rotation.set(0.04 + (amp - 1) * 0.08 * a + this.bow * 0.62, look * 0.35, 0);
   }
 }
 
@@ -672,12 +817,12 @@ export class WindPlayer {
   private s = new THREE.Vector3();
   private one = new THREE.Vector3(1, 1, 1);
   private hand = new THREE.Vector3();
-  private chestBase: THREE.Vector3;
+  readonly presence: Presence;
 
   constructor(
     kind: WindKind,
-    private tl: PartTimeline,
-    private seed: number,
+    public tl: PartTimeline,
+    seed: number,
   ) {
     this.rig = WIND[kind];
     const hipY = 0.5;
@@ -688,7 +833,7 @@ export class WindPlayer {
     this.mouth = v3(0, hipY + 0.735, 0.085);
     this.qPlay = new THREE.Quaternion().setFromEuler(new THREE.Euler(...this.rig.tilt));
     this.qRest = new THREE.Quaternion().setFromEuler(new THREE.Euler(...this.rig.rest.tilt));
-    this.chestBase = this.fig.chest.scale.clone();
+    this.presence = new Presence(seed);
     this.jitter = (((seed * 7919) % 1000) / 1000) * 0.02 - 0.01;
   }
 
@@ -704,18 +849,24 @@ export class WindPlayer {
     const gap = next ? next.t0 - t : Infinity;
     const since = cur ? t - cur.t1 : Infinity;
 
-    const playing = sounding || gap < 1.5 || since < 0.9;
+    const playing = ceremonialEngage(sounding || gap < 1.5 || since < 0.9, gap, since);
     this.engage = damp(this.engage, playing ? 1 : 0, 2.8, dt);
-    // Breathe in just before a phrase, let it out while playing.
-    const inhale = !sounding && gap < 0.6 && (since > 0.15 || !cur);
+    // Breathe in just before a phrase (visibly, after a rest), let it out while playing.
+    const poisedBreath = stage.phase === "poised" && gap < 8 && phaseTime() > CEREMONY.poised - 0.9;
+    const inhale = poisedBreath || (!sounding && gap < (since > 1.5 ? 0.8 : 0.6) && (since > 0.15 || !cur));
     this.breath = damp(this.breath, inhale ? 1 : sounding ? 0.25 : 0.1, inhale ? 9 : 1.5, dt);
     const e = this.engage;
     const fig = this.fig;
+    const pres = this.presence;
+    pres.update(t, dt, gap, cur ? since : Infinity, e);
 
-    // Body: lean in while playing, breathe, sway gently with the phrase.
-    fig.torso.rotation.set(0.06 * e - this.breath * 0.03, 0, Math.sin(t * 0.7 + this.seed) * 0.018 * e);
-    fig.chest.scale.set(this.chestBase.x * (1 + this.breath * 0.05), this.chestBase.y * (1 + this.breath * 0.03), this.chestBase.z * (1 + this.breath * 0.07));
-    fig.head.rotation.set(0.08 * e + 0.12 * (1 - e), (this.rig.headYaw ?? 0) * e, 0);
+    // Body: lean in while playing, breathe (shoulders rise on the big breath), sway with the music.
+    fig.torso.rotation.set(0.06 * e + pres.lean - this.breath * 0.035, pres.partner * 0.06, pres.sway);
+    fig.breathe(this.breath);
+    // Blowing, the head stays with the instrument; only the eyes lift. At rest, it turns freely.
+    const free = 1 - e * 0.8;
+    const look = Math.max(pres.watch, Math.abs(pres.partner)) * free;
+    fig.head.rotation.set((0.08 * e + 0.12 * (1 - e)) * (1 - look) - 0.05 * look - this.breath * 0.04, (this.rig.headYaw ?? 0) * e * (1 - look) + (pres.podiumYaw + pres.partner * 0.7) * look, 0);
 
     // Attack kick for brass.
     const onset = cur && sounding ? Math.max(0, 1 - (t - cur.t0) / 0.1) : 0;
@@ -767,14 +918,16 @@ export class TimpaniPlayer {
   private handX = [0.2, -0.2];
   private lastT = 0;
   private headH = 0.8;
+  readonly presence: Presence;
   private ball = new THREE.Vector3();
   private hand = new THREE.Vector3();
   private dir = v3(0, -0.42, 1).normalize();
   private q = new THREE.Quaternion();
   private one = new THREE.Vector3(1, 1, 1);
 
-  constructor(private tl: PartTimeline, seed: number) {
+  constructor(public tl: PartTimeline, seed: number) {
     this.fig = new Figure({ seed, seated: false, hipY: 0.95 });
+    this.presence = new Presence(seed);
     this.root.add(this.fig.root);
     // Low drum on the player's left (+x), as in American setups. Each kettle
     // is tuned to a pitch the part actually uses (lowest pitch on the largest drum).
@@ -832,7 +985,12 @@ export class TimpaniPlayer {
       this.mallets[h].matrixWorldNeedsUpdate = true;
       lean += idle ? 0 : 0.5;
     }
-    fig.torso.rotation.set(0.12 * lean, (this.handX[0] + this.handX[1]) * 0.35, 0);
-    fig.head.rotation.set(0.35, 0, 0);
+    const nextN = notes[li + 1];
+    const gap = nextN ? nextN.t0 - t : Infinity;
+    const rest = li >= 0 ? t - notes[li].t1 : Infinity;
+    const pres = this.presence;
+    pres.update(t, dt, gap, rest, lean > 0 ? 1 : 0.4);
+    fig.torso.rotation.set(0.12 * lean + pres.lean, (this.handX[0] + this.handX[1]) * 0.35, pres.sway * 0.6);
+    fig.head.rotation.set(0.35 * (1 - pres.watch), pres.podiumYaw * pres.watch, 0);
   }
 }

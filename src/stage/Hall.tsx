@@ -1,3 +1,4 @@
+import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -5,6 +6,7 @@ import { Text } from "@react-three/drei";
 import fontUrl from "@fontsource/cormorant-garamond/files/cormorant-garamond-latin-600-normal.woff?url";
 import { mat } from "./materials";
 import { STAGE_Y } from "./seating";
+import { APPLAUSE_HOLD, phaseTime, stage } from "./stageState";
 
 /**
  * A shoebox concert hall in the grand nineteenth-century manner: gilded
@@ -195,7 +197,7 @@ function Balconies() {
   const tiers = [5.2, 9.0];
   const depth = 3;
 
-  const { decks, rails, seats, posts } = useMemo(() => {
+  const { decks, rails, seats, posts, patrons } = useMemo(() => {
     const decks: Xf[] = [];
     const rails: Xf[] = [];
     const seats: Xf[] = [];
@@ -209,18 +211,21 @@ function Balconies() {
         decks.push({ p: [x, y - 0.2, z0 + len / 2], s: [depth, 0.4, len] });
         rails.push({ p: [side * (W - depth), y + 0.45, z0 + len / 2], s: [0.12, 0.9, len] });
         rails.push({ p: [side * (W - depth) - side * 0.02, y - 0.55, z0 + len / 2], s: [0.16, 0.5, len] });
+        // Second row on a step behind the first.
+        decks.push({ p: [side * (W - depth + 1.7), y + 0.175, z0 + len / 2 - depth / 2], s: [0.9, 0.35, len - depth] });
         for (let z = z0 + 0.7; z < z1 - depth - 0.3; z += 0.62)
-          for (let row = 0; row < 2; row++) seats.push({ p: [side * (W - depth + 0.7 + row * 1.0), y + 0.25 + row * 0.35, z], s: [0.5, 0.5, 0.5], r: [0, (-side * Math.PI) / 2, 0] });
+          for (let row = 0; row < 2; row++) seats.push({ p: [side * (W - depth + 0.7 + row * 1.0), y + 0.42 + row * 0.35, z], s: [1, 1, 1], r: [0, (-side * Math.PI) / 2, 0] });
         for (let z = z0; z < z1; z += 3.2) posts.push({ p: [side * (W - depth + 0.15), y / 2, z], s: [0.18, y, 0.18] });
       }
       // Back balcony
       decks.push({ p: [0, y - 0.2, back - depth / 2], s: [W * 2 - depth * 2, 0.4, depth] });
       rails.push({ p: [0, y + 0.45, back - depth], s: [W * 2 - depth * 2, 0.9, 0.12] });
       rails.push({ p: [0, y - 0.55, back - depth + 0.02], s: [W * 2 - depth * 2, 0.5, 0.16] });
+      decks.push({ p: [0, y + 0.175, back - depth + 1.7], s: [W * 2 - depth * 2, 0.35, 0.9] });
       for (let x = -W + depth + 0.5; x < W - depth - 0.3; x += 0.62)
-        for (let row = 0; row < 2; row++) seats.push({ p: [x, y + 0.25 + row * 0.35, back - depth + 0.7 + row * 1.0], s: [0.5, 0.5, 0.5], r: [0, Math.PI, 0] });
+        for (let row = 0; row < 2; row++) seats.push({ p: [x, y + 0.42 + row * 0.35, back - depth + 0.7 + row * 1.0], s: [1, 1, 1], r: [0, Math.PI, 0] });
     }
-    return { decks, rails, seats, posts };
+    return { decks, rails, seats, posts, patrons: seatPatrons(seats, 91) };
   }, [W, back, front]);
 
   return (
@@ -229,6 +234,7 @@ function Balconies() {
       <Boxes items={rails} material={mat.gold} />
       <Boxes items={posts} material={mat.goldDim} />
       <Seats items={seats} />
+      <Patrons items={patrons} />
     </group>
   );
 }
@@ -248,42 +254,198 @@ function Seats({ items }: { items: Xf[] }) {
   return <Boxes items={items} material={mat.velvet} geometry={seatGeometry} />;
 }
 
-/** Audience silhouettes: torso + head, merged, with per-instance colour. */
+/**
+ * Audience: torso and head, plus forearms and legs that the vertex shader
+ * animates (no per-frame CPU work, one draw call). `aPart` tags each vertex:
+ * 0 body, 1 legs (folded away while seated), 2/3 left/right forearm, with
+ * `aW` = 0 at the elbow and 1 at the hand.
+ */
 const patronGeometry = (() => {
+  const tag = (g: THREE.BufferGeometry, part: number, weight?: (y: number, z: number) => number) => {
+    const g2 = g.index ? g.toNonIndexed() : g;
+    const pos = g2.attributes.position;
+    const partA = new Float32Array(pos.count).fill(part);
+    const w = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i++) w[i] = weight ? weight(pos.getY(i), pos.getZ(i)) : 0;
+    g2.setAttribute("aPart", new THREE.BufferAttribute(partA, 1));
+    g2.setAttribute("aW", new THREE.BufferAttribute(w, 1));
+    return g2;
+  };
   const body = new THREE.CapsuleGeometry(0.19, 0.38, 4, 10);
   body.translate(0, 0.42, -0.05);
   const head = new THREE.SphereGeometry(0.11, 12, 10);
   head.translate(0, 0.86, -0.04);
-  return mergeGeometries([body, head]);
+  // Legs hang from the hips (y = 0) to the floor; the shader folds them to nothing while seated.
+  const legs = [-1, 1].map((side) => {
+    const l = new THREE.CapsuleGeometry(0.075, 0.66, 3, 8);
+    l.translate(side * 0.09, -0.41, -0.02);
+    return tag(l, 1);
+  });
+  // Forearms in the clapping pose: elbows at the sides, hands meeting before the chest.
+  const arms = [1, -1].map((side, k) => {
+    const elbow = new THREE.Vector3(side * 0.2, 0.5, 0.06);
+    const hand = new THREE.Vector3(side * 0.035, 0.66, 0.25);
+    const len = elbow.distanceTo(hand);
+    const a = new THREE.CapsuleGeometry(0.042, len, 3, 6);
+    a.rotateX(Math.PI / 2); // along +z
+    a.translate(0, 0, len / 2);
+    const m = new THREE.Matrix4().lookAt(new THREE.Vector3(), hand.clone().sub(elbow), new THREE.Vector3(0, 1, 0));
+    // lookAt points −z at the target; flip so +z does.
+    m.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
+    a.applyMatrix4(m);
+    a.translate(elbow.x, elbow.y, elbow.z);
+    // Weight by distance along the forearm.
+    const g = a.toNonIndexed();
+    const pos = g.attributes.position;
+    const w = new Float32Array(pos.count);
+    const p = new THREE.Vector3();
+    const dir = hand.clone().sub(elbow);
+    for (let i = 0; i < pos.count; i++) w[i] = THREE.MathUtils.clamp(p.fromBufferAttribute(pos, i).sub(elbow).dot(dir) / dir.lengthSq(), 0, 1);
+    g.setAttribute("aPart", new THREE.BufferAttribute(new Float32Array(pos.count).fill(2 + k), 1));
+    g.setAttribute("aW", new THREE.BufferAttribute(w, 1));
+    return g;
+  });
+  return mergeGeometries([tag(body, 0), tag(head, 0), ...legs, ...arms]);
 })();
+
+const applauseUniforms = {
+  uT: { value: 0 },
+  uClock: { value: 0 },
+  uClapOn: { value: 1e6 },
+  uClapOff: { value: 1e6 },
+  uStandOn: { value: 1e6 },
+  uStandOff: { value: 1e6 },
+};
+
 const patronMaterial = new THREE.MeshStandardMaterial({ roughness: 0.8 });
+patronMaterial.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, applauseUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace(
+      "#include <common>",
+      `#include <common>
+      attribute float aPart;
+      attribute float aW;
+      attribute float aSeed;
+      attribute float aStander;
+      uniform float uT, uClock, uClapOn, uClapOff, uStandOn, uStandOff;`,
+    )
+    .replace(
+      "#include <begin_vertex>",
+      `vec3 transformed = vec3(position);
+      // Each person starts and stops a little differently.
+      float clap = smoothstep(uClapOn + aSeed * 0.9, uClapOn + aSeed * 0.9 + 0.45, uT)
+                 * (1.0 - smoothstep(uClapOff + aSeed * 2.2, uClapOff + aSeed * 2.2 + 0.6, uT));
+      float stand = aStander * smoothstep(uStandOn + aSeed * 1.6, uStandOn + aSeed * 1.6 + 1.0, uT)
+                 * (1.0 - smoothstep(uStandOff + aSeed * 2.4, uStandOff + aSeed * 2.4 + 1.1, uT));
+      if (aPart > 0.5 && aPart < 1.5) transformed.y *= stand;
+      if (aPart > 1.5) {
+        float side = aPart < 2.5 ? 1.0 : -1.0;
+        // Hands apart and together, ~3–4 claps a second; a sharp meeting, a slower opening.
+        float beat = uClock * (3.0 + aSeed * 1.4) + aSeed * 37.0;
+        float open = pow(abs(sin(3.14159 * beat)), 0.6);
+        vec3 clapOff = vec3(side * open * 0.075, stand * 0.07, 0.0);
+        vec3 lapOff = vec3(side * 0.05, -0.27, -0.06);
+        transformed += mix(lapOff, clapOff, clap) * aW;
+      }
+      // Standing: up out of the seat, half a step forward.
+      transformed.y += stand * 0.5;
+      transformed.z += stand * 0.1;`,
+    );
+};
+patronMaterial.customProgramCacheKey = () => "patron-applause";
 
 const PATRON_COLOURS = ["#141418", "#1d1a24", "#2b1418", "#10151f", "#3a2a22", "#222", "#4a1820", "#1b2a24", "#5b4a3a"];
+
+/** The stalls audience: applauds the conductor's entrance and stands for the ovation. */
+function Patrons({ items }: { items: Xf[] }) {
+  const geometry = useMemo(() => {
+    const g = patronGeometry.clone();
+    const seed = new Float32Array(items.length);
+    const stander = new Float32Array(items.length);
+    let k = 7;
+    for (let i = 0; i < items.length; i++) {
+      k = (k * 1103515245 + 12345) & 0x7fffffff;
+      seed[i] = (k % 1000) / 1000;
+      stander[i] = (k >> 10) % 100 < 82 ? 1 : 0; // most, not all, rise
+    }
+    g.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seed, 1));
+    g.setAttribute("aStander", new THREE.InstancedBufferAttribute(stander, 1));
+    return g;
+  }, [items]);
+
+  return <Boxes items={items} material={patronMaterial} geometry={geometry} />;
+}
+
+/** Drives every patron's clapping and standing from the ritual's phase (once per frame, for the whole hall). */
+function ApplauseDriver() {
+  useFrame((state) => {
+    const u = applauseUniforms;
+    u.uClock.value = state.clock.elapsedTime;
+    u.uT.value = phaseTime();
+    const off = 1e6;
+    if (stage.phase === "entrance" || stage.phase === "poised") {
+      // Seated applause for the conductor; it dies away before the downbeat.
+      // (poised's clock restarts, so shift it onto the entrance's timeline.)
+      const shift = stage.phase === "poised" ? -5.2 : 0;
+      u.uClapOn.value = 0.1 + shift;
+      u.uClapOff.value = APPLAUSE_HOLD.entrance + 0.4 + shift;
+      u.uStandOn.value = off;
+      u.uStandOff.value = off;
+    } else if (stage.phase === "ovation") {
+      // A standing ovation: clapping from the first moment, rising in waves, then sitting.
+      u.uClapOn.value = 0.2;
+      u.uClapOff.value = APPLAUSE_HOLD.ovation + 1.4;
+      u.uStandOn.value = 0.9;
+      u.uStandOff.value = APPLAUSE_HOLD.ovation + 1.6;
+    } else {
+      u.uClapOn.value = off;
+      u.uClapOff.value = off;
+      u.uStandOn.value = off;
+      u.uStandOff.value = off;
+    }
+  });
+  return null;
+}
+
+/** Fills seats with patrons (about 3 in 4 taken), seated a little into each seat. */
+function seatPatrons(seats: Xf[], seed: number, occupancy = 0.72): Xf[] {
+  const out: Xf[] = [];
+  let k = seed;
+  for (const seat of seats) {
+    k = (k * 1103515245 + 12345) & 0x7fffffff;
+    if (k % 100 >= occupancy * 100) continue;
+    const ry = seat.r?.[1] ?? 0;
+    // 4 cm toward the seat back (local −z), 10 cm down onto the cushion.
+    out.push({
+      p: [seat.p[0] - Math.sin(ry) * 0.04, seat.p[1] - 0.1, seat.p[2] - Math.cos(ry) * 0.04],
+      s: [1, 0.95 + (k % 10) * 0.012, 1],
+      r: [0, ry, 0],
+      c: PATRON_COLOURS[k % PATRON_COLOURS.length],
+    });
+  }
+  return out;
+}
 
 function Stalls() {
   const { seats, patrons } = useMemo(() => {
     const seats: Xf[] = [];
-    const patrons: Xf[] = [];
-    let k = 0;
     for (let row = 0; row < 20; row++) {
       const z = HALL.stageFront + 3 + row * 1.05;
       const y = 0.05 + row * 0.07;
       for (let x = -12.6; x <= 12.6; x += 0.56) {
         if (Math.abs(x) < 0.8) continue; // centre aisle
         if (Math.abs(Math.abs(x) - 8.2) < 0.45) continue; // side aisles
-        const p: [number, number, number] = [x, y + 0.42, z];
-        seats.push({ p, s: [1, 1, 1], r: [0, Math.PI, 0] });
-        k = (k * 1103515245 + 12345) & 0x7fffffff;
-        if (k % 100 < 72) patrons.push({ p: [x, y + 0.32, z - 0.04], s: [1, 0.95 + (k % 10) * 0.012, 1], r: [0, Math.PI, 0], c: PATRON_COLOURS[k % PATRON_COLOURS.length] });
+        seats.push({ p: [x, y + 0.42, z], s: [1, 1, 1], r: [0, Math.PI, 0] });
       }
     }
-    return { seats, patrons };
+    return { seats, patrons: seatPatrons(seats, 0) };
   }, []);
 
   return (
     <group>
       <Seats items={seats} />
-      <Boxes items={patrons} material={patronMaterial} geometry={patronGeometry} />
+      <Patrons items={patrons} />
     </group>
   );
 }
@@ -344,6 +506,7 @@ export function Hall() {
       <StageArchitecture />
       <Balconies />
       <Stalls />
+      <ApplauseDriver />
       <Chandeliers />
     </group>
   );

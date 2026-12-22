@@ -1,5 +1,6 @@
+import { interpret, onsetOffsets } from "./humanize";
 import { TempoMap } from "./tempo";
-import type { Part, Score } from "./types";
+import type { InstrumentKind, Part, Score } from "./types";
 
 /** A note resolved to clock time. */
 export interface TimedNote {
@@ -36,21 +37,40 @@ export class Performance {
   readonly tempo: TempoMap;
   readonly duration: number;
   readonly parts: Map<string, PartTimeline> = new Map();
+  /** Seconds where the melody's phrases begin. */
+  readonly phraseStarts: number[];
+  private humanize: boolean;
+  private envelope: Float32Array;
 
-  constructor(readonly score: Score) {
-    this.tempo = new TempoMap(score.tempo);
-    this.duration = this.tempo.beatToSec(score.lengthBeats) + 2.5; // let the hall ring
-    for (const part of score.parts) this.parts.set(part.id, this.resolve(part));
+  /**
+   * `humanize` (default on) plays the score as an orchestra would: shaped
+   * phrases, breathing tempo, a living ensemble (see humanize.ts).
+   */
+  constructor(
+    readonly score: Score,
+    opts: { humanize?: boolean; tail?: number } = {},
+  ) {
+    this.humanize = opts.humanize ?? true;
+    const played = this.humanize ? interpret(score) : { tempo: score.tempo, parts: score.parts, phraseStarts: [] };
+    this.tempo = new TempoMap(played.tempo);
+    this.duration = this.tempo.beatToSec(score.lengthBeats) + (opts.tail ?? 2.5); // let the hall ring
+    for (const part of played.parts) this.parts.set(part.id, this.resolve(part));
+    this.phraseStarts = played.phraseStarts.map((b) => this.tempo.beatToSec(b));
+    this.envelope = this.buildEnvelope();
   }
 
   private resolve(part: Part): PartTimeline {
-    const sorted = [...part.notes].sort((a, b) => a.start - b.start);
-    const notes: TimedNote[] = sorted.map((n) => ({
-      midi: n.midi,
-      vel: n.vel,
-      t0: this.tempo.beatToSec(n.start),
-      t1: this.tempo.beatToSec(n.start + n.dur),
-    }));
+    const sorted = [...part.notes].sort((a, b) => a.start - b.start || a.midi - b.midi);
+    const sec = (b: number) => this.tempo.beatToSec(b);
+    const offsets = this.humanize ? onsetOffsets(part, sorted, sec) : sorted.map(() => 0);
+    const pairs = sorted.map((n, i) => {
+      const t0 = Math.max(0, sec(n.start) + offsets[i]);
+      const t1 = Math.max(t0 + 0.03, sec(n.start + n.dur) + offsets[i]);
+      return { n, tn: { midi: n.midi, vel: n.vel, t0, t1 } as TimedNote };
+    });
+    pairs.sort((a, b) => a.tn.t0 - b.tn.t0);
+    sorted.splice(0, sorted.length, ...pairs.map((p) => p.n));
+    const notes: TimedNote[] = pairs.map((p) => p.tn);
 
     // Bowing: slurred notes share a stroke; strokes alternate direction,
     // and the first stroke after a rest is always a down-bow.
@@ -94,6 +114,40 @@ export class Performance {
       } else hi = mid - 1;
     }
     return ans;
+  }
+
+  /** Loudness of the whole orchestra at time t, 0–1, smoothed like a listener's ear. */
+  loudness(t: number): number {
+    const i = Math.max(0, Math.min(this.envelope.length - 1, Math.floor(t * Performance.ENV_RATE)));
+    return this.envelope[i] ?? 0;
+  }
+
+  private static ENV_RATE = 20;
+
+  private buildEnvelope(): Float32Array {
+    const rate = Performance.ENV_RATE;
+    const n = Math.ceil(this.duration * rate) + 1;
+    const raw = new Float32Array(n);
+    const weight: Partial<Record<InstrumentKind, number>> = { violin: 1.3, viola: 1.2, cello: 1.2, contrabass: 1, harpsichord: 0.5, timpani: 0.9 };
+    for (const tl of this.parts.values()) {
+      const w = weight[tl.part.instrument] ?? 1;
+      for (const note of tl.notes) {
+        const a = Math.floor(note.t0 * rate);
+        const b = Math.min(n - 1, Math.ceil(Math.min(note.t1, note.t0 + 3) * rate));
+        for (let i = a; i <= b; i++) raw[i] += note.vel * w;
+      }
+    }
+    const sorted = [...raw].sort((x, y) => x - y);
+    const ref = (sorted[Math.floor(sorted.length * 0.99)] || 1) * 1.05;
+    // Fast to rise, slow to fall.
+    const out = new Float32Array(n);
+    let level = 0;
+    for (let i = 0; i < n; i++) {
+      const target = Math.min(1, raw[i] / ref);
+      level += (target - level) * (target > level ? 0.25 : 0.04);
+      out[i] = level;
+    }
+    return out;
   }
 
   /** How busy a part is around time t (0–1). Drives the "follow the melody" camera. */

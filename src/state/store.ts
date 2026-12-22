@@ -3,7 +3,10 @@ import { AudioEngine } from "../audio/engine";
 import { Performance } from "../music/performance";
 import { PROGRAMMES } from "../music/library";
 import { pachelbelCanon } from "../music/library/baroque";
+import { tuningScore } from "../music/tuning";
 import type { Score } from "../music/types";
+import { APPLAUSE_HOLD, CEREMONY, setPhase, type Phase } from "../stage/stageState";
+import { preferPlaybackAudio } from "../ui/device";
 
 export type CameraPreset = "grand-tier" | "stalls" | "box" | "podium" | "cellos" | "brass" | "follow";
 export type Quality = "high" | "balanced";
@@ -24,17 +27,30 @@ interface State {
   /** Loading a different piece's instruments while in the hall. */
   switching: boolean;
   error: string | null;
+  /** True from pressing play until pause or the end (including the ceremony before the downbeat). */
   playing: boolean;
+  /** Where we are in the concert ritual (see stage/stageState.ts). */
+  phase: Phase;
+  /** The tuning performance, while the orchestra tunes. */
+  tuning: Performance | null;
   score: Score;
   performance: Performance;
   camera: CameraPreset;
+  /** The concert hall, or the score lit up as it plays (src/score). */
+  view: "hall" | "score";
+  /** In the hall, a strip of the lit score along the bottom of the screen. */
+  banner: boolean;
   quality: Quality;
   volume: number;
   enter: () => Promise<void>;
   toggle: () => void;
+  /** Stop: pauses the music, or quietly ends the ritual before it. */
+  pause: () => void;
   selectScore: (score: Score) => Promise<void>;
   seek: (t: number) => void;
   setCamera: (c: CameraPreset) => void;
+  setView: (v: "hall" | "score") => void;
+  setBanner: (on: boolean) => void;
   setQuality: (q: Quality) => void;
   setVolume: (v: number) => void;
 }
@@ -49,17 +65,52 @@ export const getEngine = () => engine;
  * freezes the orchestra at a moment in the piece (useful for screenshots).
  */
 const params = new URLSearchParams(window.location.search);
-export const PEEK = params.has("peek") ? { t: Number(params.get("t") ?? 30), fx: !params.has("nofx") } : null;
+export const PEEK = params.has("peek") ? { t: Number(params.get("t") ?? 30), fx: !params.has("nofx"), run: params.has("run") } : null;
+const peekStart = performance.now();
+/** Peek time: frozen, or (with `&run`) running silently from `t`. */
+const BANNER_KEY = "vs.scoreBanner";
+function readBanner() {
+  try {
+    return localStorage.getItem(BANNER_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+const peekTime = () => (PEEK ? PEEK.t + (PEEK.run ? (performance.now() - peekStart) / 1000 : 0) : 0);
 
 /**
  * Playback position in seconds, readable every frame without re-rendering
  * React. Before audio starts, it stays at zero.
  */
 export const clock = {
+  /** Position in the piece (zero during the tuning). */
   get time() {
-    return engine?.time ?? PEEK?.t ?? 0;
+    return engine?.inPrelude ? 0 : (engine?.time ?? peekTime());
+  },
+  /** Position in whatever the orchestra is playing, the tuning included (drives the musicians). */
+  get stageTime() {
+    return engine?.time ?? peekTime();
   },
 };
+
+/* --- The concert ritual ----------------------------------------------------
+ * Press play at the top of a piece: the house lights dim, the orchestra tunes
+ * (first piece of the evening only), applause greets the conductor, who bows,
+ * turns and raises the baton; a held breath; the downbeat. After the final
+ * chord: applause, bows, house lights up. Pressing play again skips ahead.
+ */
+let ceremony = 0;
+let tuned = false;
+let stopApplause: (() => void) | null = null;
+const wait = (seconds: number) => new Promise((r) => window.setTimeout(r, seconds * 1000));
+
+function cancelCeremony() {
+  ceremony++;
+  engine?.cancelPrelude();
+  stopApplause?.();
+  stopApplause = null;
+}
 
 const ALL_SCORES = PROGRAMMES.flatMap((p) => p.entries.flatMap((e) => (e.score ? [e.score] : [])));
 const initialScore = ALL_SCORES.find((s) => s.id === params.get("piece")) ?? pachelbelCanon;
@@ -70,20 +121,34 @@ export const useSymphony = create<State>((set, get) => ({
   switching: false,
   error: null,
   playing: false,
+  phase: PEEK ? "music" : "idle",
+  tuning: null,
   score: initialScore,
   performance: new Performance(initialScore),
   camera: (params.get("cam") as CameraPreset | null) ?? "grand-tier",
-  quality: "high",
+  view: params.get("view") === "score" ? "score" : "hall",
+  banner: params.get("view") === "banner" || (!PEEK && readBanner()),
+  // Phones and small screens start on the lighter renderer; the chip in the transport switches.
+  quality: window.matchMedia("(pointer: coarse), (max-width: 820px)").matches ? "balanced" : "high",
   volume: 0.9,
 
   enter: async () => {
     if (get().status !== "lobby") return;
     set({ status: "loading", progress: 0, error: null });
     try {
+      preferPlaybackAudio();
       engine ??= new AudioEngine();
-      engine.onEnded = () => set({ playing: false });
+      engine.onEnded = () => {
+        set({ playing: false });
+        enterPhase("ovation");
+        // Applause swells, holds through the bows, then dies away naturally (~7 s).
+        stopApplause = engine?.applause("ovation", APPLAUSE_HOLD.ovation) ?? null;
+        const token = ++ceremony;
+        void wait(CEREMONY.ovation).then(() => token === ceremony && enterPhase("idle"));
+      };
       await engine.ctx.resume();
       await engine.load(get().performance, (p) => set({ progress: p }));
+      engine.preloadApplause();
       set({ status: "ready", progress: 1 });
     } catch (err) {
       console.error(err);
@@ -93,19 +158,51 @@ export const useSymphony = create<State>((set, get) => ({
 
   toggle: () => {
     if (!engine || get().status !== "ready" || get().switching) return;
+    const phase = get().phase;
+    if (phase === "tuning" || phase === "entrance" || phase === "poised") {
+      // Skip the ceremony: straight to the downbeat.
+      cancelCeremony();
+      tuned = true;
+      set({ tuning: null });
+      enterPhase("music");
+      void engine.play(0);
+      return;
+    }
     if (engine.playing) {
       engine.pause();
       set({ playing: false });
-    } else {
-      const from = engine.time >= get().performance.duration - 0.05 ? 0 : engine.time;
-      void engine.play(from);
-      set({ playing: true });
+      return;
+    }
+    const from = engine.time >= get().performance.duration - 0.05 ? 0 : engine.time;
+    if (from < 0.05) {
+      void beginConcert();
+      return;
+    }
+    enterPhase("music");
+    void engine.play(from);
+    set({ playing: true });
+  },
+
+  pause: () => {
+    const phase = get().phase;
+    if (phase === "tuning" || phase === "entrance" || phase === "poised") {
+      cancelCeremony();
+      set({ tuning: null, playing: false });
+      enterPhase("idle");
+      return;
+    }
+    if (engine?.playing) {
+      engine.pause();
+      set({ playing: false });
     }
   },
 
   selectScore: async (score) => {
     if (score.id === get().score.id || get().switching) return;
     const performance = new Performance(score);
+    cancelCeremony();
+    if (!PEEK) enterPhase("idle");
+    set({ tuning: null });
     engine?.pause();
     set({ score, performance, playing: false });
     if (!engine || get().status !== "ready") return;
@@ -120,11 +217,66 @@ export const useSymphony = create<State>((set, get) => ({
     }
   },
 
-  seek: (t) => engine?.seek(t),
+  seek: (t) => {
+    if (!engine) return;
+    const phase = get().phase;
+    if (phase !== "music" && phase !== "idle") {
+      cancelCeremony();
+      set({ tuning: null, playing: false });
+    }
+    enterPhase("music");
+    engine.seek(t);
+  },
   setCamera: (camera) => set({ camera }),
+  setView: (view) => set({ view }),
+  setBanner: (banner) => {
+    try {
+      localStorage.setItem(BANNER_KEY, banner ? "1" : "0");
+    } catch {
+      // No storage: the choice lasts this visit.
+    }
+    set({ banner });
+  },
   setQuality: (quality) => set({ quality }),
   setVolume: (volume) => {
     if (engine) engine.volume = volume;
     set({ volume });
   },
 }));
+
+function enterPhase(phase: Phase) {
+  setPhase(phase);
+  useSymphony.setState({ phase });
+}
+
+async function beginConcert() {
+  const { score } = useSymphony.getState();
+  if (!engine) return;
+  stopApplause?.();
+  stopApplause = null;
+  const token = ++ceremony;
+  const alive = () => token === ceremony;
+  useSymphony.setState({ playing: true });
+  if (!tuned) {
+    const tuning = new Performance(tuningScore(score), { humanize: false, tail: 1 });
+    useSymphony.setState({ tuning });
+    enterPhase("tuning");
+    const completed = await engine.prelude(tuning);
+    useSymphony.setState({ tuning: null });
+    if (!completed || !alive()) return;
+    tuned = true;
+  }
+  enterPhase("entrance");
+  // Timed so the recording's own dying-away is finished by the downbeat.
+  stopApplause = engine.applause("entrance", APPLAUSE_HOLD.entrance);
+  await wait(CEREMONY.entrance);
+  if (!alive()) return;
+  enterPhase("poised");
+  await wait(CEREMONY.poised);
+  if (!alive()) return;
+  stopApplause = null;
+  enterPhase("music");
+  void engine.play(0);
+}
+
+if (PEEK) setPhase("music");

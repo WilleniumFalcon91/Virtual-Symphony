@@ -142,6 +142,7 @@ export class Figure {
   private elbow = new THREE.Vector3();
   private hand = new THREE.Vector3();
   private shoulderWorld = new THREE.Vector3();
+  private chestBase: THREE.Vector3;
 
   constructor(readonly opts: FigureOptions) {
     const { seed, seated, hipY } = opts;
@@ -231,8 +232,15 @@ export class Figure {
     this.torso.userData.dynamic = true;
     mergeStatic(this.root);
 
+    this.chestBase = chest.scale.clone();
     this.shoulderL.set(0.2, hipY + 0.6, -0.03);
     this.shoulderR.set(-0.2, hipY + 0.6, -0.03);
+  }
+
+  /** Fill the chest: 0 = resting, 1 = a full breath in. */
+  breathe(amount: number) {
+    const b = this.chestBase;
+    this.chest.scale.set(b.x * (1 + amount * 0.05), b.y * (1 + amount * 0.03), b.z * (1 + amount * 0.07));
   }
 
   /** Shoulder position after torso sway, in root space. */
