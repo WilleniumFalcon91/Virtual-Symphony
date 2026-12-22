@@ -810,7 +810,7 @@ input[type="range"]::-moz-range-thumb {
     --safe-l: env(safe-area-inset-left, 0px);
     --safe-r: env(safe-area-inset-right, 0px);
     /* Height of the transport bar plus its bottom gap. */
-    --tp-h: calc(5.4rem + var(--safe-b));
+    --tp-h: calc(5.95rem + var(--safe-b));
   }
 
   /* --- Masthead -------------------------------------------------------- */
@@ -842,7 +842,7 @@ input[type="range"]::-moz-range-thumb {
     top: auto;
     left: 0;
     right: 0;
-    bottom: calc(var(--tp-h) + 0.55rem);
+    bottom: calc(var(--tp-h) + 0.65rem);
     min-width: 0;
     flex-direction: row;
     gap: 0.45rem;

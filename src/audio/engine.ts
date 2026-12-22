@@ -1,4 +1,5 @@
-import { Sampler, Versilian, type Smplr } from "smplr";
+import { Instrument, Sampler, type Smplr } from "smplr";
+import HARPSICHORD from "./harpsichord.json";
 import SAMPLES from "./samples.json";
 import { Performance } from "../music/performance";
 import type { InstrumentKind } from "../music/types";
@@ -38,8 +39,20 @@ const VOICES: Record<Exclude<InstrumentKind, "harpsichord">, { volume: number; r
 /** Pizzicato sample sets, by instrument. */
 const PIZZ_VOLUME: Partial<Record<InstrumentKind, number>> = { violin: 104, viola: 102, cello: 104, contrabass: 104 };
 
+/**
+ * Versilian's Flemish harpsichord (CC0), served from this site rather than
+ * fetched from smpldsnds.github.io (which some networks block). The preset is
+ * built by scripts/build-harpsichord.mjs from the instrument's SFZ.
+ */
+const Harpsichord = Instrument((_ctx, _options, smplr) => {
+  // JSON can't say [number, number]; the shape is smplr's own (see the build script).
+  const preset = structuredClone(HARPSICHORD) as unknown as Parameters<typeof smplr.loadInstrument>[0];
+  preset.samples.baseUrl = import.meta.env.BASE_URL + HARPSICHORD.samples.baseUrl;
+  return smplr.loadInstrument(preset);
+});
+
 function makeInstrument(kind: InstrumentKind, ctx: AudioContext, destination: AudioNode, pizz = false): Smplr {
-  if (kind === "harpsichord") return Versilian(ctx, { instrument: "Chordophones/Zithers/Harpsichord, Flemish - 8'", destination, volume: 78 });
+  if (kind === "harpsichord") return Harpsichord(ctx, { destination, volume: 78 });
   if (pizz && PIZZ_VOLUME[kind]) {
     const files = (SAMPLES as Record<string, Record<string, string>>)[`${kind}-pizz`];
     const buffers = Object.fromEntries(Object.entries(files).map(([note, url]) => [note, import.meta.env.BASE_URL + url]));

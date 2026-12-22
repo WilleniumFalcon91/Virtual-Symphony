@@ -125,7 +125,9 @@ record the licence in `scores/SOURCES.md`, and add a recipe.
   as a separate file with its credit.
 - Orchestra: VSCO 2 Community Edition samples (CC0), one dynamic layer per note,
   trimmed and encoded to Ogg by `scripts/build-samples.mjs` (served from `public/samples`).
-- Harpsichord: Versilian Community Sample Library (CC0).
+- Harpsichord: Versilian Community Sample Library (CC0), "Harpsichord, Flemish - 8'",
+  served from `public/samples/harpsichord` (preset built by `scripts/build-harpsichord.mjs`),
+  so a concert makes no requests to other sites.
 - Applause: recorded by Joseph Sardin, BigSoundBank.com (CC0).
 - Engraving: Verovio (LGPL-3.0), loaded unmodified from npm as a separate chunk.
 - No third-party music recordings are used.

@@ -1,0 +1,694 @@
+{
+ "samples": {
+  "baseUrl": "samples/harpsichord",
+  "formats": [
+   "ogg"
+  ],
+  "map": {
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#0_rr1": "HarpsiRH_Low_Far_Fs0_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#0_rr1": "HarpsiRH_Low_Far_Gs0_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#0_rr1": "HarpsiRH_Low_Far_As0_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C1_rr1": "HarpsiRH_Low_Far_C1_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_D1_rr1": "HarpsiRH_Low_Far_D1_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E1_rr1": "HarpsiRH_Low_Far_E1_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#1_rr1": "HarpsiRH_Low_Far_Fs1_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#1_rr1": "HarpsiRH_Low_Far_Gs1_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#1_rr1": "HarpsiRH_Low_Far_As1_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C2_rr1": "HarpsiRH_Low_Far_C2_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_D2_rr1": "HarpsiRH_Low_Far_D2_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E2_rr1": "HarpsiRH_Low_Far_E2_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#2_rr1": "HarpsiRH_Low_Far_Fs2_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#2_rr1": "HarpsiRH_Low_Far_Gs2_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#2_rr1": "HarpsiRH_Low_Far_As2_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C3_rr1": "HarpsiRH_Low_Far_C3_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_D3_rr1": "HarpsiRH_Low_Far_D3_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E3_rr1": "HarpsiRH_Low_Far_E3_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#3_rr1": "HarpsiRH_Low_Far_Fs3_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#3_rr1": "HarpsiRH_Low_Far_Gs3_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#3_rr1": "HarpsiRH_Low_Far_As3_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C4_rr1": "HarpsiRH_Low_Far_C4_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_D4_rr1": "HarpsiRH_Low_Far_D4_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E4_rr1": "HarpsiRH_Low_Far_E4_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#4_rr1": "HarpsiRH_Low_Far_Fs4_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#4_rr1": "HarpsiRH_Low_Far_Gs4_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#4_rr1": "HarpsiRH_Low_Far_As4_rr1",
+   "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C5_rr1": "HarpsiRH_Low_Far_C5_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#0_rr1": "HarpsiRH_LowRel_Far_Fs0_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#0_rr1": "HarpsiRH_LowRel_Far_Gs0_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#0_rr1": "HarpsiRH_LowRel_Far_As0_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C1_rr1": "HarpsiRH_LowRel_Far_C1_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_D1_rr1": "HarpsiRH_LowRel_Far_D1_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_E1_rr1": "HarpsiRH_LowRel_Far_E1_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#1_rr1": "HarpsiRH_LowRel_Far_Fs1_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#1_rr1": "HarpsiRH_LowRel_Far_Gs1_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#1_rr1": "HarpsiRH_LowRel_Far_As1_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C2_rr1": "HarpsiRH_LowRel_Far_C2_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_D2_rr1": "HarpsiRH_LowRel_Far_D2_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_E2_rr1": "HarpsiRH_LowRel_Far_E2_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#2_rr1": "HarpsiRH_LowRel_Far_Fs2_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#2_rr1": "HarpsiRH_LowRel_Far_Gs2_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#2_rr1": "HarpsiRH_LowRel_Far_As2_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C3_rr1": "HarpsiRH_LowRel_Far_C3_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_D3_rr1": "HarpsiRH_LowRel_Far_D3_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_E3_rr1": "HarpsiRH_LowRel_Far_E3_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#3_rr1": "HarpsiRH_LowRel_Far_Fs3_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#3_rr1": "HarpsiRH_LowRel_Far_Gs3_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#3_rr1": "HarpsiRH_LowRel_Far_As3_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C4_rr1": "HarpsiRH_LowRel_Far_C4_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_D4_rr1": "HarpsiRH_LowRel_Far_D4_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_E4_rr1": "HarpsiRH_LowRel_Far_E4_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#4_rr1": "HarpsiRH_LowRel_Far_Fs4_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#4_rr1": "HarpsiRH_LowRel_Far_Gs4_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#4_rr1": "HarpsiRH_LowRel_Far_As4_rr1",
+   "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C5_rr1": "HarpsiRH_LowRel_Far_C5_rr1"
+  }
+ },
+ "groups": [
+  {
+   "regions": [
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#0_rr1",
+     "keyRange": [
+      29,
+      31
+     ],
+     "pitch": 30,
+     "volume": 0,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#0_rr1",
+     "keyRange": [
+      32,
+      33
+     ],
+     "pitch": 32,
+     "volume": -1,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#0_rr1",
+     "keyRange": [
+      34,
+      35
+     ],
+     "pitch": 34,
+     "volume": -0.833716,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C1_rr1",
+     "keyRange": [
+      36,
+      37
+     ],
+     "pitch": 36,
+     "volume": -1.678825,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_D1_rr1",
+     "keyRange": [
+      38,
+      39
+     ],
+     "pitch": 38,
+     "volume": 0.959243,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E1_rr1",
+     "keyRange": [
+      40,
+      41
+     ],
+     "pitch": 40,
+     "volume": -0.377911,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#1_rr1",
+     "keyRange": [
+      42,
+      43
+     ],
+     "pitch": 42,
+     "volume": 1.321421,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#1_rr1",
+     "keyRange": [
+      44,
+      45
+     ],
+     "pitch": 44,
+     "volume": -1.260208,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#1_rr1",
+     "keyRange": [
+      46,
+      47
+     ],
+     "pitch": 46,
+     "volume": 1.192018,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C2_rr1",
+     "keyRange": [
+      48,
+      49
+     ],
+     "pitch": 48,
+     "volume": -0.020009,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_D2_rr1",
+     "keyRange": [
+      50,
+      51
+     ],
+     "pitch": 50,
+     "volume": -0.005354,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E2_rr1",
+     "keyRange": [
+      52,
+      53
+     ],
+     "pitch": 52,
+     "volume": -1.094769,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#2_rr1",
+     "keyRange": [
+      54,
+      55
+     ],
+     "pitch": 54,
+     "volume": 0.914362,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#2_rr1",
+     "keyRange": [
+      56,
+      57
+     ],
+     "pitch": 56,
+     "volume": -3.44971,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#2_rr1",
+     "keyRange": [
+      58,
+      59
+     ],
+     "pitch": 58,
+     "volume": 0.746479,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C3_rr1",
+     "keyRange": [
+      60,
+      61
+     ],
+     "pitch": 60,
+     "volume": 0.249869,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_D3_rr1",
+     "keyRange": [
+      62,
+      63
+     ],
+     "pitch": 62,
+     "volume": 1.471717,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E3_rr1",
+     "keyRange": [
+      64,
+      65
+     ],
+     "pitch": 64,
+     "volume": 0.36081,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#3_rr1",
+     "keyRange": [
+      66,
+      67
+     ],
+     "pitch": 66,
+     "volume": -0.214264,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#3_rr1",
+     "keyRange": [
+      68,
+      69
+     ],
+     "pitch": 68,
+     "volume": 1.045983,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#3_rr1",
+     "keyRange": [
+      70,
+      71
+     ],
+     "pitch": 70,
+     "volume": -3.525179,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C4_rr1",
+     "keyRange": [
+      72,
+      73
+     ],
+     "pitch": 72,
+     "volume": -0.405517,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_D4_rr1",
+     "keyRange": [
+      74,
+      75
+     ],
+     "pitch": 74,
+     "volume": 1.50265,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_E4_rr1",
+     "keyRange": [
+      76,
+      77
+     ],
+     "pitch": 76,
+     "volume": -2.214084,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_F#4_rr1",
+     "keyRange": [
+      78,
+      79
+     ],
+     "pitch": 78,
+     "volume": 1.008326,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_G#4_rr1",
+     "keyRange": [
+      80,
+      81
+     ],
+     "pitch": 80,
+     "volume": -1.018973,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_A#4_rr1",
+     "keyRange": [
+      82,
+      83
+     ],
+     "pitch": 82,
+     "volume": 1.399631,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Sustains/Low/HarpsiRH_Low_Far_C5_rr1",
+     "keyRange": [
+      84,
+      84
+     ],
+     "pitch": 84,
+     "volume": 1.61504,
+     "ampRelease": 0.4,
+     "ampVelTrack": 0
+    }
+   ],
+   "ampRelease": 0.4
+  },
+  {
+   "regions": [
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#0_rr1",
+     "keyRange": [
+      29,
+      31
+     ],
+     "pitch": 30,
+     "volume": -10.495188,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#0_rr1",
+     "keyRange": [
+      32,
+      33
+     ],
+     "pitch": 32,
+     "volume": -8.751329,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#0_rr1",
+     "keyRange": [
+      34,
+      35
+     ],
+     "pitch": 34,
+     "volume": -0.372917,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C1_rr1",
+     "keyRange": [
+      36,
+      37
+     ],
+     "pitch": 36,
+     "volume": -9.463015,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_D1_rr1",
+     "keyRange": [
+      38,
+      39
+     ],
+     "pitch": 38,
+     "volume": -12.130761,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_E1_rr1",
+     "keyRange": [
+      40,
+      41
+     ],
+     "pitch": 40,
+     "volume": -7.178192,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#1_rr1",
+     "keyRange": [
+      42,
+      43
+     ],
+     "pitch": 42,
+     "volume": 2.15199,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#1_rr1",
+     "keyRange": [
+      44,
+      45
+     ],
+     "pitch": 44,
+     "volume": -13.913081,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#1_rr1",
+     "keyRange": [
+      46,
+      47
+     ],
+     "pitch": 46,
+     "volume": -7.248428,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C2_rr1",
+     "keyRange": [
+      48,
+      49
+     ],
+     "pitch": 48,
+     "volume": 0.773957,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_D2_rr1",
+     "keyRange": [
+      50,
+      51
+     ],
+     "pitch": 50,
+     "volume": -7.830748,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_E2_rr1",
+     "keyRange": [
+      52,
+      53
+     ],
+     "pitch": 52,
+     "volume": -8.490645,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#2_rr1",
+     "keyRange": [
+      54,
+      55
+     ],
+     "pitch": 54,
+     "volume": -10.831394,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#2_rr1",
+     "keyRange": [
+      56,
+      57
+     ],
+     "pitch": 56,
+     "volume": -10.667571,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#2_rr1",
+     "keyRange": [
+      58,
+      59
+     ],
+     "pitch": 58,
+     "volume": -2.283912,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C3_rr1",
+     "keyRange": [
+      60,
+      61
+     ],
+     "pitch": 60,
+     "volume": -8.60291,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_D3_rr1",
+     "keyRange": [
+      62,
+      63
+     ],
+     "pitch": 62,
+     "volume": 0.193175,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_E3_rr1",
+     "keyRange": [
+      64,
+      65
+     ],
+     "pitch": 64,
+     "volume": -7.697378,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#3_rr1",
+     "keyRange": [
+      66,
+      67
+     ],
+     "pitch": 66,
+     "volume": -12.084764,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#3_rr1",
+     "keyRange": [
+      68,
+      69
+     ],
+     "pitch": 68,
+     "volume": -7.11067,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#3_rr1",
+     "keyRange": [
+      70,
+      71
+     ],
+     "pitch": 70,
+     "volume": -5.503689,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C4_rr1",
+     "keyRange": [
+      72,
+      73
+     ],
+     "pitch": 72,
+     "volume": -10.518631,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_D4_rr1",
+     "keyRange": [
+      74,
+      75
+     ],
+     "pitch": 74,
+     "volume": -7.505142,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_E4_rr1",
+     "keyRange": [
+      76,
+      77
+     ],
+     "pitch": 76,
+     "volume": -8.270283,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_F#4_rr1",
+     "keyRange": [
+      78,
+      79
+     ],
+     "pitch": 78,
+     "volume": -8.266328,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_G#4_rr1",
+     "keyRange": [
+      80,
+      81
+     ],
+     "pitch": 80,
+     "volume": -3.59494,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_A#4_rr1",
+     "keyRange": [
+      82,
+      83
+     ],
+     "pitch": 82,
+     "volume": -8.502373,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    },
+    {
+     "sample": "Harpsichord, Flemish/Releases/Low/HarpsiRH_LowRel_Far_C5_rr1",
+     "keyRange": [
+      84,
+      84
+     ],
+     "pitch": 84,
+     "volume": -10.551577,
+     "ampRelease": 0.3,
+     "ampVelTrack": 0
+    }
+   ],
+   "ampRelease": 0.3
+  }
+ ]
+}
