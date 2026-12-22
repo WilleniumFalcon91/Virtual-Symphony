@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:mp="http://www.mutopiaproject.org/piece-data/0.1/">
+
+<rdf:Description rdf:about=".">
+    <mp:title>Concerto grosso op.6 no.8 Christmas concerto</mp:title>
+    <mp:composer>CorelliA</mp:composer>
+    <mp:opus>Op. 6, No. 8</mp:opus>
+    <mp:lyricist/>
+    <mp:for>String Quartet: Violins, Viola, 'Cello</mp:for>
+    <mp:date/>
+    <mp:style>Baroque</mp:style>
+    <mp:metre/>
+    <mp:arranger>arr. I. Bailey-Mortimer</mp:arranger>
+    <mp:source>arranged for string quartet from miniature score (Eulenburg, 1926)</mp:source>
+    <mp:licence>Public Domain</mp:licence>
+
+    <mp:lyFile>nr8-quartet-lys.zip</mp:lyFile>
+    <mp:midFile>nr8-quartet-mids.zip</mp:midFile>
+    <mp:psFileA4>nr8-quartet-a4-pss.zip</mp:psFileA4>
+    <mp:pdfFileA4>nr8-quartet-a4-pdfs.zip</mp:pdfFileA4>
+    <mp:psFileLet>nr8-quartet-let-pss.zip</mp:psFileLet>
+    <mp:pdfFileLet>nr8-quartet-let-pdfs.zip</mp:pdfFileLet>
+    <mp:pngFile>nr8-quartet-preview.png</mp:pngFile>
+    <mp:pngHeight>1099</mp:pngHeight>
+    <mp:pngWidth>539</mp:pngWidth>
+
+    <mp:id>Mutopia-2013/02/17-298</mp:id>
+    <mp:maintainer>Ian Bailey-Mortimer</mp:maintainer>
+    <mp:maintainerEmail>mortian@softhome.net</mp:maintainerEmail>
+    <mp:maintainerWeb/>
+    <mp:moreInfo/>
+    <mp:lilypondVersion>2.16.1</mp:lilypondVersion>
+</rdf:Description>
+
+</rdf:RDF>
