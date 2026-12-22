@@ -390,6 +390,7 @@ function Transport() {
           />
         </label>
         <BannerToggle />
+        <FullscreenToggle />
       </div>
     </div>
   );
@@ -439,6 +440,64 @@ function Seats() {
       ))}
     </nav>
   );
+}
+
+/**
+ * Desktop: the whole browser window becomes the concert (Fullscreen API).
+ * F toggles it; Esc leaves, as the browser always allows.
+ */
+function FullscreenToggle() {
+  const [on, setOn] = useState(() => !!document.fullscreenElement);
+  const supported =
+    document.fullscreenEnabled &&
+    !window.matchMedia("(pointer: coarse)").matches;
+  useEffect(() => {
+    if (!supported) return;
+    const sync = () => setOn(!!document.fullscreenElement);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "KeyF" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      )
+        return;
+      e.preventDefault();
+      toggleFullscreen();
+    };
+    document.addEventListener("fullscreenchange", sync);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [supported]);
+  if (!supported) return null;
+  const label = on ? "Exit full screen (F)" : "Full screen (F)";
+  return (
+    <button
+      className={`icon-btn fullscreen-toggle ${on ? "is-on" : ""}`}
+      onClick={toggleFullscreen}
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+    >
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+        {on ? (
+          <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+        ) : (
+          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        )}
+      </svg>
+    </button>
+  );
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else
+    void document.documentElement
+      .requestFullscreen({ navigationUI: "hide" })
+      .catch(() => {});
 }
 
 /** Shows or hides the strip of lit score along the bottom of the hall. */
