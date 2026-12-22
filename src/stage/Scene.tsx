@@ -5,6 +5,7 @@ import { ToneMappingMode } from "postprocessing";
 import { Suspense, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import * as THREE from "three";
 import { PEEK, clock, getEngine, useSymphony, type CameraPreset } from "../state/store";
+import { ChristmasTree } from "./ChristmasTree";
 import { CHANDELIER_LIGHTS, HALL, Hall } from "./Hall";
 import { Orchestra } from "./Orchestra";
 import { DustMotes, Snow } from "./Atmosphere";
@@ -265,6 +266,7 @@ export function Scene() {
           <Lightformer form="rect" intensity={1.2} color="#b5141f" position={[8, 1, 0]} rotation-y={-Math.PI / 2} scale={[10, 2, 1]} />
         </Environment>
         <Hall />
+        <ChristmasTree />
         <Orchestra />
       </Suspense>
       <Lighting />
