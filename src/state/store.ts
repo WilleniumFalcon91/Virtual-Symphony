@@ -71,9 +71,10 @@ const peekStart = performance.now();
 const BANNER_KEY = "vs.scoreBanner";
 function readBanner() {
   try {
-    return localStorage.getItem(BANNER_KEY) === "1";
+    // On unless this visitor has turned it off: new visitors should find it.
+    return localStorage.getItem(BANNER_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 

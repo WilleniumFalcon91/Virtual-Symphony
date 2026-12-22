@@ -39,8 +39,8 @@ soloist, dust drifts in the light, and snow falls during winter pieces.
 lamp-lit sheet, seen from a low angle. Each note lights in its section's colour
 as it sounds (strings amber, woodwinds ice-blue, brass red, timpani violet), a
 spark leaps to it from the part's previous note, and played notes stay lit. The
-staff icon in the transport shows the same score as a strip along the bottom of
-the hall instead. Both views share one renderer (`src/score/`).
+"Score Strip" switch in the transport shows the same score as a strip along the
+bottom of the hall; it is on for new visitors and remembered once changed. Both views share one renderer (`src/score/`).
 
 **Ask the Maestro** (hidden for now behind a feature flag): describe a scene or
 feeling and the orchestra composes a new piece for it and performs it, and

@@ -421,19 +421,24 @@ function BannerToggle() {
   const setBanner = useSymphony((s) => s.setBanner);
   const view = useSymphony((s) => s.view);
   if (view === "score") return null;
+  const label = banner ? "Hide the score strip" : "Show the score strip";
   return (
     <button
-      className={`chip chip--icon ${banner ? "is-on" : ""}`}
+      className={`chip chip--strip ${banner ? "is-on" : ""}`}
       onClick={() => setBanner(!banner)}
       aria-pressed={banner}
-      aria-label={banner ? "Hide the score strip" : "Show the score strip"}
-      title={banner ? "Hide the score strip" : "Show the score strip"}
+      aria-label={label}
+      title={label}
     >
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
         <path d="M2 7h20M2 10.5h20M2 14h20M2 17.5h20" strokeWidth="1" fill="none" />
         <ellipse cx="9" cy="15.7" rx="2.3" ry="1.6" transform="rotate(-20 9 15.7)" />
         <path d="M11.1 15.3V5.5" strokeWidth="1.2" fill="none" />
       </svg>
+      <span>
+        <span className="wide-only">Score </span>Strip
+      </span>
+      <span className="chip__switch" aria-hidden="true" />
     </button>
   );
 }
