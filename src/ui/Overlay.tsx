@@ -12,6 +12,9 @@ import {
 import { isCompact, useDeviceIntegration } from "./device";
 import { Maestro } from "./Maestro";
 import { FEATURES } from "../flags";
+import { useApp } from "../state/app";
+import { OwlMark } from "./OwlMark";
+import { Spotlight } from "./Spotlight";
 
 /** Re-render at a modest rate with the playback clock (not every frame). */
 function useClockTime(hz = 12) {
@@ -31,6 +34,7 @@ const fmt = (s: number) => {
 
 function Lobby() {
   const { status, progress, error, enter, score } = useSymphony();
+  const openSchool = useApp((s) => s.openSchool);
   const loading = status === "loading";
   return (
     <div className={`lobby ${status === "ready" ? "lobby--gone" : ""}`}>
@@ -66,6 +70,22 @@ function Lobby() {
           Best enjoyed with headphones: the sound follows your seat in the hall.
         </p>
       </div>
+      {/* Not part of the concert: a signpost next door, for the children's school. */}
+      {!loading && (
+        <button className="school-sign" onClick={openSchool} aria-label="Next door: the Music School, music games for little ones">
+          <span className="school-sign__mark">
+            <OwlMark size={30} />
+          </span>
+          <span className="school-sign__text">
+            <span className="school-sign__eyebrow">Next door</span>
+            <span className="school-sign__name">The Music School</span>
+            <span className="school-sign__for">Music games for little ones</span>
+          </span>
+          <span className="school-sign__arrow" aria-hidden="true">
+            {"\u2192"}
+          </span>
+        </button>
+      )}
     </div>
   );
 }
@@ -408,7 +428,8 @@ const SHORT_SEAT: Record<string, string> = {
 };
 
 function Seats() {
-  const scoreView = useSymphony((s) => s.view === "score");
+  // The Spotlight panel takes this corner while it's open.
+  const scoreView = useSymphony((s) => s.view === "score" || !!s.spotlight);
   const { camera, setCamera } = useSymphony();
   const nav = useRef<HTMLElement>(null);
   // In the phone layout the seats are a horizontal row: keep the chosen one in view.
@@ -591,6 +612,62 @@ function KidsToggle() {
   );
 }
 
+/**
+ * Once, the first time the music plays: a quiet line saying the musicians can
+ * be picked. Gone after a few seconds, or as soon as someone is picked.
+ */
+const HINT_KEY = "vs.spotlightHint";
+function SpotlightHint() {
+  const phase = useSymphony((s) => s.phase);
+  const spotlight = useSymphony((s) => s.spotlight);
+  const view = useSymphony((s) => s.view);
+  const [state, setState] = useState<"waiting" | "showing" | "done">(() => {
+    try {
+      return localStorage.getItem(HINT_KEY) ? "done" : "waiting";
+    } catch {
+      return "waiting";
+    }
+  });
+  useEffect(() => {
+    if (state !== "waiting" || phase !== "music" || view !== "hall") return;
+    const show = window.setTimeout(() => setState("showing"), 6000);
+    return () => window.clearTimeout(show);
+  }, [state, phase, view]);
+  useEffect(() => {
+    if (state !== "showing") return;
+    try {
+      localStorage.setItem(HINT_KEY, "1");
+    } catch {
+      // No storage: it may show again next visit.
+    }
+    const hide = window.setTimeout(() => setState("done"), 9000);
+    return () => window.clearTimeout(hide);
+  }, [state]);
+  useEffect(() => {
+    if (spotlight && state === "showing") setState("done");
+  }, [spotlight, state]);
+  if (state !== "showing" || view !== "hall") return null;
+  const touch = window.matchMedia("(pointer: coarse)").matches;
+  return (
+    <p className="spotlight-hint" role="status">
+      {touch ? "Tap" : "Click"} any musician to follow their part in the music
+    </p>
+  );
+}
+
+/** Across the courtyard: the Music School (pauses the concert). */
+function SchoolDoor() {
+  const openSchool = useApp((s) => s.openSchool);
+  const view = useSymphony((s) => s.view);
+  if (view === "score") return null;
+  return (
+    <button className="btn btn--ghost btn--school" onClick={openSchool} aria-label="The Music School: music games for little ones" title="The Music School: music games for little ones">
+      <OwlMark size={15} />
+      <span className="wide-only">School</span>
+    </button>
+  );
+}
+
 export function Overlay() {
   const status = useSymphony((s) => s.status);
   if (PEEK) return null;
@@ -644,6 +721,7 @@ export function Overlay() {
             )}
             <ViewToggle />
             <KidsToggle />
+            <SchoolDoor />
             <div className="masthead__title">
               <span className="crest crest--sm">✦</span>
               <span className="masthead__name"> The Virtual Symphony</span>
@@ -657,6 +735,8 @@ export function Overlay() {
             <Maestro open={maestroOpen} onClose={() => setMaestroOpen(false)} />
           )}
           <Seats />
+          <Spotlight />
+          <SpotlightHint />
           <Caption />
           <Transport />
         </div>

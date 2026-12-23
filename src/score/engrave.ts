@@ -1,4 +1,4 @@
-import { sortedNotes, toMusicXml } from "../music/notation";
+import { sortedNotes, staffCount, toMusicXml } from "../music/notation";
 import type { InstrumentKind, Part, Score } from "../music/types";
 
 /**
@@ -134,13 +134,16 @@ export function parse(svg: string, scoreId: string, parts: Part[]): Sheet {
   const margin = /class="page-margin" transform="translate\((-?[\d.]+), (-?[\d.]+)\)"/.exec(svg);
   const [mx, my] = margin ? [Number(margin[1]), Number(margin[2])] : [0, 0];
 
-  // Staff lines of the first bar give each part's staff, top to bottom.
+  // Staff lines of the first bar give each part's staff, top to bottom (a keyboard part has two).
   const staves: number[][] = [];
   const staffRe = /class="staff">\s*((?:<path d="M[\d.]+ [\d.]+ L[\d.]+ [\d.]+"[^>]*\/>\s*){5})/g;
+  const total = parts.reduce((n, p) => n + staffCount(p), 0);
   let m: RegExpExecArray | null;
-  while (staves.length < parts.length && (m = staffRe.exec(svg))) {
+  while (staves.length < total && (m = staffRe.exec(svg))) {
     staves.push([...m[1].matchAll(/M[\d.]+ ([\d.]+)/g)].map((y) => Number(y[1]) + my));
   }
+  // Each part: from the top of its first staff to the bottom of its last.
+  const first = parts.map((_, i) => parts.slice(0, i).reduce((n, p) => n + staffCount(p), 0));
   const space = staves[0] ? (staves[0][4] - staves[0][0]) / 4 : 180;
 
   const byId = new Map(parts.map((p) => [p.id, { index: parts.indexOf(p), notes: sortedNotes(p) }]));
@@ -162,7 +165,12 @@ export function parse(svg: string, scoreId: string, parts: Part[]): Sheet {
 
   return {
     scoreId,
-    parts: parts.map((part, i) => ({ part, family: FAMILY[part.instrument] ?? "strings", top: staves[i]?.[0] ?? 0, bottom: staves[i]?.[4] ?? 0 })),
+    parts: parts.map((part, i) => ({
+      part,
+      family: FAMILY[part.instrument] ?? "strings",
+      top: staves[first[i]]?.[0] ?? 0,
+      bottom: staves[first[i] + staffCount(part) - 1]?.[4] ?? 0,
+    })),
     notes,
     space,
     width,
@@ -231,4 +239,71 @@ function tiler(svg: string, sheet: Sheet): (index: number) => Promise<SheetTile>
     }
     return p;
   };
+}
+
+/** One part engraved as ordinary sheet music: systems wrapped to a width, as SVG pages. */
+export interface PartEngraving {
+  pages: string[];
+  /** Each note id in the SVG ("<part>-<index>", "~<divisions>" on tied continuations) and when it sounds. */
+  notes: Map<string, { beat: number; endBeat: number }>;
+}
+
+const partCache = new Map<string, Promise<PartEngraving>>();
+
+/**
+ * Engrave one part for reading (the Spotlight): its own clef, key and time
+ * signatures, bar numbers at each system and the tempo, wrapped into
+ * systems `widthPx` wide at a comfortable reading size.
+ */
+export function engravePart(score: Score, part: Part, widthPx: number, written?: { semitones: number; label: string }): Promise<PartEngraving> {
+  const width = Math.max(260, Math.round(widthPx / 20) * 20);
+  const key = `${score.id}/${part.id}@${width}${written ? `+${written.semitones}` : ""}`;
+  let p = partCache.get(key);
+  if (!p) {
+    p = (async () => {
+      const tk = await verovio();
+      // Verovio lays out at `scale` %, so the page is wider in its own units.
+      const scale = width < 420 ? 34 : 40;
+      tk.setOptions({
+        breaks: "auto",
+        adjustPageHeight: true,
+        header: "none",
+        footer: "none",
+        svgViewBox: true,
+        scale,
+        pageWidth: Math.round((width * 100) / scale),
+        pageHeight: 60000,
+        pageMarginLeft: 30,
+        pageMarginRight: 30,
+        pageMarginTop: 80,
+        pageMarginBottom: 80,
+        spacingSystem: 14,
+        spacingLinear: 0.25,
+        spacingNonLinear: 0.6,
+        staffLineWidth: 0.2,
+        stemWidth: 0.24,
+      });
+      const xml = toMusicXml(score, [part], written ? { transpose: written.semitones, label: written.label } : {});
+      if (!tk.loadData(xml)) throw new Error("Verovio could not read the part");
+      const pages: string[] = [];
+      const count = tk.getPageCount();
+      for (let i = 1; i <= count; i++) pages.push(tk.renderToSVG(i));
+      const sorted = sortedNotes(part);
+      const notes = new Map<string, { beat: number; endBeat: number }>();
+      for (const page of pages) {
+        for (const m of page.matchAll(/<g id="([^"]+)" class="note/g)) {
+          const id = m[1];
+          const tie = id.indexOf("~");
+          const base = tie >= 0 ? id.slice(0, tie) : id;
+          const n = sorted[Number(base.slice(base.lastIndexOf("-") + 1))];
+          if (!n || !base.startsWith(`${part.id}-`)) continue;
+          notes.set(id, { beat: tie >= 0 ? Number(id.slice(tie + 1)) / 48 : n.start, endBeat: n.start + n.dur });
+        }
+      }
+      return { pages, notes };
+    })();
+    partCache.set(key, p);
+    p.catch(() => partCache.delete(key));
+  }
+  return p;
 }

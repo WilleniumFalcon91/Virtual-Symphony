@@ -1,18 +1,33 @@
 import { Instrument, Sampler, type Smplr } from "smplr";
 import HARPSICHORD from "./harpsichord.json";
 import SAMPLES from "./samples.json";
-import { Performance } from "../music/performance";
+import { Performance, type TimedNote } from "../music/performance";
 import type { InstrumentKind } from "../music/types";
 import { sectionCentre } from "../stage/seating";
 
+/** What the scheduler plays notes on: a sampler, or the metronome's click. */
+interface Voice {
+  start(event: { note: number; velocity: number; time: number; duration: number; lpfCutoffHz?: number }): { stop(): void };
+  stop(): void;
+}
+
 interface Section {
   partId: string;
-  instrument: Smplr;
-  panner: PannerNode;
+  instrument: Voice;
+  /** The part's own fader (solo, mute, wake and sleep). */
+  fader: GainNode;
+  /** Where it sits in the room (the metronome sits nowhere: its fader again). */
+  panner: AudioNode;
+  /** Its own notes instead of a part's (the metronome's clicks). */
+  notes?: TimedNote[];
   kind: InstrumentKind;
   pizz: boolean;
   legato: number;
   cursor: number;
+  /** Notes queued in the lookahead that haven't started yet (so a tempo change can requeue them). */
+  queued: { when: number; stop: () => void }[];
+  /** Looping: the next note of the following time round, queued ahead across the wrap. */
+  ahead: number;
 }
 
 /**
@@ -73,6 +88,22 @@ function brightness(kind: InstrumentKind, vel: number): number | undefined {
 const LOOKAHEAD = 0.3; // seconds of audio scheduled ahead
 const TICK_MS = 25;
 
+let sharedCtx: AudioContext | null = null;
+/** One AudioContext for the whole app: the hall and the music school share it (iOS limits how many a page may open). */
+export function audioContext(): AudioContext {
+  sharedCtx ??= new AudioContext({ latencyHint: "playback" });
+  return sharedCtx;
+}
+
+export interface EngineOptions {
+  /** Where each part sits, for the spatial audio (default: its seat in the concert hall). */
+  place?: (partId: string) => [number, number, number];
+  /** Reverb length in seconds and its level (default: the concert hall, 3.2 s at 0.42). */
+  reverb?: { seconds: number; wet: number };
+  /** Start the piece again from the top when it ends, instead of finishing (default false). */
+  loop?: boolean;
+}
+
 /**
  * A small concert-hall mixing desk: one sampler per section, each placed in
  * 3D at its seat with an HRTF panner, so moving the camera moves your ears.
@@ -92,10 +123,25 @@ export class AudioEngine {
   private main: Performance | null = null;
   private preludeDone: ((completed: boolean) => void) | null = null;
   private applauseBufs = new Map<ApplauseKind, Promise<AudioBuffer | null>>();
+  private place: (partId: string) => [number, number, number];
+  /** Playback speed: 1 is the score's own tempo. */
+  private _rate = 1;
+  /** Loudness the player asks for (0–1.3): it scales note velocities (timbre) and the level. */
+  private _dynamics = 1;
+  private dynGain: GainNode;
+  /** Wrap to the top at the end of the piece. */
+  loop: boolean;
+  /** Called each time a looping piece goes back to the top. */
+  onLoop?: () => void;
+  /** Practice: repeat just these seconds of the piece (start, end). */
+  private range: [number, number] | null = null;
+  private click: Section | null = null;
 
-  constructor() {
-    this.ctx = new AudioContext({ latencyHint: "playback" });
+  constructor(opts: EngineOptions = {}) {
+    this.ctx = audioContext();
     const ctx = this.ctx;
+    this.place = opts.place ?? sectionCentre;
+    this.loop = opts.loop ?? false;
 
     this.bus = ctx.createGain();
     const comp = ctx.createDynamicsCompressor();
@@ -116,18 +162,157 @@ export class AudioEngine {
     high.gain.value = -3;
 
     const reverb = ctx.createConvolver();
-    reverb.buffer = hallImpulse(ctx, 3.2);
+    reverb.buffer = hallImpulse(ctx, opts.reverb?.seconds ?? 3.2);
     const wet = ctx.createGain();
-    wet.gain.value = 0.42;
+    wet.gain.value = opts.reverb?.wet ?? 0.42;
     const dry = ctx.createGain();
     dry.gain.value = 0.85;
 
     this.master = ctx.createGain();
     this.master.gain.value = 0.9;
+    this.dynGain = ctx.createGain();
 
     this.bus.connect(dry).connect(low);
     this.bus.connect(reverb).connect(wet).connect(low);
-    low.connect(high).connect(comp).connect(this.master).connect(ctx.destination);
+    low.connect(high).connect(comp).connect(this.dynGain).connect(this.master).connect(ctx.destination);
+  }
+
+  /** Disconnect from the speakers (the engine can't be used afterwards). */
+  dispose() {
+    this.cancelPrelude();
+    this.stop();
+    this.master.disconnect();
+    for (const s of this.sections) s.panner.disconnect();
+    this.sections = [];
+  }
+
+  /**
+   * Switch to another piece written for the same parts and instruments,
+   * without reloading them (the school's songbook). Stops playback.
+   */
+  setPerformance(perf: Performance) {
+    this.cancelPrelude();
+    this.stop();
+    this.perf = perf;
+    this.offset = 0;
+    this.range = null;
+    if (this.click) this.click.notes = clickTrack(perf);
+  }
+
+  /** Playback speed (0.25–2): takes effect at once, without changing pitch. */
+  get rate() {
+    return this._rate;
+  }
+  set rate(r: number) {
+    const rate = Math.max(0.25, Math.min(2, r));
+    if (rate === this._rate) return;
+    if (this._playing) {
+      // Re-anchor the clock where we are, so time stays continuous.
+      const now = this.time;
+      this.offset = now;
+      this.ctxStart = this.ctx.currentTime;
+      // Notes queued at the old speed are cancelled (those already sounding ring on) and requeued.
+      const t = this.ctx.currentTime;
+      for (const s of this.sections) {
+        for (const q of s.queued) if (q.when > t + 0.005) q.stop();
+        s.queued = [];
+      }
+      this.resetCursors(now, false);
+    }
+    this._rate = rate;
+  }
+
+  /**
+   * Practice: loop between two times (seconds), or null to play through.
+   * Jumps into the loop if playback is outside it.
+   */
+  setLoopRange(range: [number, number] | null) {
+    this.range = range && range[1] - range[0] > 0.2 ? range : null;
+    if (!this.range) {
+      if (this._playing) this.resetCursors(this.time, false);
+      return;
+    }
+    const now = this.time;
+    if (now < this.range[0] - 0.01 || now >= this.range[1]) {
+      if (this._playing) void this.play(this.range[0]);
+      else this.offset = this.range[0];
+    } else if (this._playing) {
+      // Requeue: notes past the new end must not play.
+      const t = this.ctx.currentTime;
+      for (const s of this.sections) {
+        for (const q of s.queued) if (q.when > t + 0.005) q.stop();
+        s.queued = [];
+      }
+      this.resetCursors(now, false);
+    }
+  }
+
+  /** A metronome: a click on every beat (a brighter one on the downbeat), in time with the piece and its tempo changes. */
+  get metronome() {
+    return this.click !== null;
+  }
+  set metronome(on: boolean) {
+    if (on === this.metronome) return;
+    if (!on) {
+      const c = this.click!;
+      c.instrument.stop();
+      c.fader.disconnect();
+      this.sections = this.sections.filter((s) => s !== c);
+      this.click = null;
+      return;
+    }
+    const fader = this.ctx.createGain();
+    fader.connect(this.master);
+    this.click = {
+      partId: "__click",
+      instrument: clickVoice(this.ctx, fader),
+      fader,
+      panner: fader,
+      notes: this.perf ? clickTrack(this.perf) : [],
+      kind: "harpsichord",
+      pizz: false,
+      legato: 1,
+      cursor: 0,
+      queued: [],
+      ahead: 0,
+    };
+    this.sections.push(this.click);
+    if (this._playing) this.resetCursors(this.time, false, [this.click]);
+  }
+
+  /** The notes a section plays. */
+  private notesOf(s: Section): TimedNote[] {
+    return s.notes ?? this.perf!.parts.get(s.partId)!.notes;
+  }
+
+  /** Point every section's next note at `t` (exclusive of notes already started, unless `inclusive`). */
+  private resetCursors(t: number, inclusive: boolean, which = this.sections) {
+    const [start] = this.window() ?? [0];
+    for (const s of which) {
+      const notes = this.notesOf(s);
+      s.cursor = Performance.lastStarted(notes, inclusive ? t - 1e-6 : t) + 1;
+      s.ahead = Performance.lastStarted(notes, start - 1e-6) + 1;
+    }
+  }
+
+  /** How loudly the orchestra plays (0.1–1.3; 1 is as written). Changes both level and tone. */
+  get dynamics() {
+    return this._dynamics;
+  }
+  set dynamics(d: number) {
+    this._dynamics = Math.max(0.1, Math.min(1.3, d));
+    // Level follows at once; the tone (velocity) follows from the next notes scheduled.
+    const level = 0.25 + 0.75 * Math.min(1, this._dynamics);
+    this.dynGain.gain.setTargetAtTime(level, this.ctx.currentTime, 0.08);
+  }
+
+  /** A part's own fader, 0 (silent) to 1. Ramps over `seconds`. */
+  setPartGain(partId: string, gain: number, seconds = 0.25) {
+    const s = this.sections.find((x) => x.partId === partId);
+    if (!s) return;
+    const t = this.ctx.currentTime;
+    s.fader.gain.cancelScheduledValues(t);
+    s.fader.gain.setTargetAtTime(gain, t, Math.max(0.005, seconds / 3));
   }
 
   get playing() {
@@ -255,7 +440,7 @@ export class AudioEngine {
   /** Current position in the piece, in seconds. */
   get time(): number {
     if (!this._playing) return this.offset;
-    return Math.max(0, this.offset + (this.ctx.currentTime - this.ctxStart));
+    return Math.max(0, this.offset + (this.ctx.currentTime - this.ctxStart) * this._rate);
   }
 
   set volume(v: number) {
@@ -264,10 +449,12 @@ export class AudioEngine {
 
   async load(perf: Performance, onProgress: (fraction: number) => void): Promise<void> {
     this.stop();
+    this.metronome = false;
     for (const s of this.sections) s.panner.disconnect();
     this.sections = [];
     this.perf = perf;
     this.offset = 0;
+    this.range = null;
 
     const progress = new Map<string, number>();
     const report = () => onProgress([...progress.values()].reduce((a, b) => a + b, 0) / Math.max(1, progress.size));
@@ -280,15 +467,17 @@ export class AudioEngine {
         rolloffFactor: 0.7,
         maxDistance: 80,
       });
-      const [x, y, z] = sectionCentre(part.id);
+      const [x, y, z] = this.place(part.id);
       panner.positionX.value = x;
       panner.positionY.value = y;
       panner.positionZ.value = z;
       panner.connect(this.bus);
+      const fader = this.ctx.createGain();
+      fader.connect(panner);
 
       progress.set(part.id, 0);
       const pizz = part.technique === "pizz";
-      const instrument = makeInstrument(part.instrument, this.ctx, panner, pizz);
+      const instrument = makeInstrument(part.instrument, this.ctx, fader, pizz);
       const poll = window.setInterval(() => {
         const p = instrument.loadProgress;
         if (p.total) progress.set(part.id, p.loaded / p.total);
@@ -305,11 +494,14 @@ export class AudioEngine {
       this.sections.push({
         partId: part.id,
         instrument,
+        fader,
         panner,
         kind: part.instrument,
         pizz,
         legato: part.instrument === "harpsichord" || part.instrument === "timpani" ? 1 : 1.06,
         cursor: 0,
+        queued: [],
+        ahead: 0,
       });
     });
     await Promise.all(loads);
@@ -321,11 +513,8 @@ export class AudioEngine {
     this.stopVoices();
     this.offset = Math.min(from, this.perf.duration);
     this.ctxStart = this.ctx.currentTime + 0.06;
-    for (const s of this.sections) {
-      const tl = this.perf.parts.get(s.partId)!;
-      // Resume from the first note that hasn't started yet.
-      s.cursor = Performance.lastStarted(tl.notes, this.offset - 1e-6) + 1;
-    }
+    // Resume from the first note that hasn't started yet.
+    this.resetCursors(this.offset, true);
     this._playing = true;
     this.schedule();
     this.timer = window.setInterval(() => this.schedule(), TICK_MS);
@@ -365,9 +554,35 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * What repeats, if anything: a practice loop, or (looping) the whole piece
+   * to its written end, without the hall's ring.
+   */
+  private window(): [number, number] | null {
+    if (!this.perf || this.preludeDone) return null;
+    if (this.range) return this.range;
+    return this.loop ? [0, this.perf.tempo.beatToSec(this.perf.score.lengthBeats)] : null;
+  }
+
   private schedule() {
     if (!this.perf || !this._playing) return;
-    const now = this.time;
+    let now = this.time;
+    const win = this.window();
+    const looping = win !== null;
+    const [start, end] = win ?? [0, Infinity];
+    if (looping && now >= end) {
+      // Back to the start, the clock continuous: the wrap happened `over` seconds ago.
+      // The first notes of this time round were already queued (see below).
+      const over = now - end;
+      this.ctxStart = this.ctx.currentTime - over / this._rate;
+      this.offset = start;
+      for (const s of this.sections) {
+        s.cursor = s.ahead;
+        s.ahead = Performance.lastStarted(this.notesOf(s), start - 1e-6) + 1;
+      }
+      now = this.time;
+      this.onLoop?.();
+    }
     if (now >= this.perf.duration) {
       if (this.preludeDone) {
         // Let the last tuning notes ring; the piece starts from the top.
@@ -382,30 +597,46 @@ export class AudioEngine {
       this.onEnded?.();
       return;
     }
-    const horizon = now + LOOKAHEAD;
+    const horizon = now + LOOKAHEAD * this._rate;
+    const ctxNow = this.ctx.currentTime;
     for (const s of this.sections) {
-      const notes = this.perf.parts.get(s.partId)!.notes;
-      while (s.cursor < notes.length && notes[s.cursor].t0 < horizon) {
-        const n = notes[s.cursor++];
-        const when = this.ctxStart + (n.t0 - this.offset);
-        if (when < this.ctx.currentTime - 0.05) continue;
-        // Plucked and struck notes ring on by themselves.
-        const duration = s.kind === "timpani" ? 3 : s.pizz ? 1.6 : (n.t1 - n.t0) * s.legato;
-        s.instrument.start({
-          note: n.midi,
-          velocity: Math.round(30 + n.vel * 92),
-          time: when,
-          duration,
-          lpfCutoffHz: s.pizz ? undefined : brightness(s.kind, n.vel),
-        });
+      if (s.queued.length) s.queued = s.queued.filter((q) => q.when > ctxNow);
+      const notes = this.notesOf(s);
+      while (s.cursor < notes.length && notes[s.cursor].t0 < horizon && notes[s.cursor].t0 < end) {
+        this.queue(s, notes[s.cursor++], 0);
+      }
+      // Looping: the start of the next time round, queued before the wrap so it lands on time.
+      if (looping && horizon > end) {
+        const shift = end - start;
+        while (s.ahead < notes.length && notes[s.ahead].t0 < end && notes[s.ahead].t0 + shift < horizon) this.queue(s, notes[s.ahead++], shift);
       }
     }
+  }
+
+  /** Queue one note, `shift` seconds later than written (for the next time round of a loop). */
+  private queue(s: Section, n: TimedNote, shift: number) {
+    const when = this.ctxStart + (n.t0 + shift - this.offset) / this._rate;
+    if (when < this.ctx.currentTime - 0.05) return;
+    // Plucked and struck notes ring on by themselves.
+    const duration = s.kind === "timpani" ? 3 : s.pizz ? 1.6 : ((n.t1 - n.t0) / this._rate) * s.legato;
+    const vel = Math.min(1, n.vel * this._dynamics);
+    const handle = s.instrument.start({
+      note: n.midi,
+      velocity: Math.round(30 + vel * 92),
+      time: when,
+      duration,
+      lpfCutoffHz: s.pizz ? undefined : brightness(s.kind, vel),
+    });
+    s.queued.push({ when, stop: () => handle.stop() });
   }
 
   onEnded?: () => void;
 
   private stopVoices() {
-    for (const s of this.sections) s.instrument.stop();
+    for (const s of this.sections) {
+      s.instrument.stop();
+      s.queued = [];
+    }
   }
 
   private stop() {
@@ -414,6 +645,67 @@ export class AudioEngine {
     this._playing = false;
     this.stopVoices();
   }
+}
+
+/** The metronome's beats: one click per conducted pulse; midi 1 marks a downbeat. */
+function clickTrack(perf: Performance): TimedNote[] {
+  const score = perf.score;
+  const meter = [...score.meter].sort((a, b) => a.beat - b.beat);
+  const out: TimedNote[] = [];
+  let bar = 0;
+  let guard = 0;
+  while (bar < score.lengthBeats - 1e-6 && guard++ < 20000) {
+    const m = meter.filter((x) => x.beat <= bar + 1e-6).pop() ?? { beat: 0, beatsPerBar: 4 };
+    const pulse = m.pulse ?? 1;
+    for (let b = bar; b < bar + m.beatsPerBar - 1e-6; b += pulse) {
+      const t0 = perf.tempo.beatToSec(b);
+      const down = b === bar;
+      out.push({ midi: down ? 1 : 0, vel: down ? 1 : 0.7, t0, t1: t0 + 0.05 });
+    }
+    bar += m.beatsPerBar;
+  }
+  return out;
+}
+
+/** A short woodblock-like tick, synthesised: higher and louder on the downbeat. */
+function clickVoice(ctx: AudioContext, out: AudioNode): Voice {
+  const live = new Set<OscillatorNode>();
+  return {
+    start({ note, velocity, time }) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = note === 1 ? 1760 : 1320;
+      const peak = (velocity / 127) * 0.55;
+      g.gain.setValueAtTime(0, time);
+      g.gain.linearRampToValueAtTime(peak, time + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0008, time + 0.07);
+      osc.connect(g).connect(out);
+      osc.start(time);
+      osc.stop(time + 0.09);
+      live.add(osc);
+      osc.onended = () => live.delete(osc);
+      return {
+        stop() {
+          try {
+            osc.stop();
+          } catch {
+            /* already stopped */
+          }
+        },
+      };
+    },
+    stop() {
+      for (const osc of live) {
+        try {
+          osc.stop();
+        } catch {
+          /* already stopped */
+        }
+      }
+      live.clear();
+    },
+  };
 }
 
 export type ApplauseKind = "entrance" | "ovation";

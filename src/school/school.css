@@ -1,0 +1,639 @@
+/*
+ * The Music School: a sunny storybook look, big and soft, for small hands
+ * on any screen. Everything a toddler touches is at least 64px.
+ */
+
+.school {
+  --sch-ink: #2f3a2a;
+  --sch-cream: #fffaf0;
+  --sch-paper: rgba(255, 250, 240, 0.94);
+  --sch-green: #5d9a46;
+  --sch-green-deep: #3f7a2e;
+  --sch-sun: #ffcf4d;
+  --sch-berry: #d9544a;
+  --sch-shadow: 0 6px 0 rgba(47, 58, 42, 0.18), 0 12px 30px rgba(47, 58, 42, 0.18);
+  --sch-round: clamp(4rem, 9vmin, 5.5rem);
+  position: fixed;
+  inset: 0;
+  background: #cfe7f3;
+  color: var(--sch-ink);
+  font-family: var(--sans);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.school .meadow {
+  position: absolute !important;
+  inset: 0;
+}
+
+.school-ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom))
+    max(0.75rem, env(safe-area-inset-left));
+}
+.school-ui > *,
+.school-activity > * {
+  pointer-events: auto;
+}
+.school-activity {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+}
+
+.school button {
+  font-family: var(--sans);
+  color: var(--sch-ink);
+  border: 0;
+}
+
+/* --- The owl's words -------------------------------------------------------- */
+
+.owl-says {
+  position: absolute;
+  top: max(0.75rem, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(40rem, calc(100% - 2 * (var(--sch-round) + 1.5rem)));
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.7rem 1.1rem 0.7rem 0.75rem;
+  background: var(--sch-paper);
+  border-radius: 1.6rem;
+  box-shadow: var(--sch-shadow);
+  pointer-events: none;
+  animation: owl-pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.owl-says__owl {
+  flex: none;
+  font-size: clamp(2.2rem, 5vmin, 3rem);
+  line-height: 1;
+  animation: owl-bob 2.4s ease-in-out infinite;
+}
+.owl-says__words {
+  margin: 0;
+  font-size: clamp(1.05rem, 0.75rem + 1.3vmin, 1.55rem);
+  line-height: 1.3;
+  font-weight: 500;
+}
+.owl-says__words strong {
+  color: var(--sch-berry);
+}
+@keyframes owl-pop {
+  from {
+    transform: translateX(-50%) scale(0.92);
+    opacity: 0;
+  }
+}
+@keyframes owl-bob {
+  50% {
+    transform: translateY(-3px) rotate(-4deg);
+  }
+}
+
+/* --- Corner controls -------------------------------------------------------- */
+
+.hold-leave {
+  position: absolute;
+  top: max(0.75rem, env(safe-area-inset-top));
+  left: max(0.75rem, env(safe-area-inset-left));
+  width: 3.4rem;
+  height: 3.4rem;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--sch-paper);
+  box-shadow: var(--sch-shadow);
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+.hold-leave svg {
+  position: absolute;
+  inset: 0.2rem;
+  transform: rotate(-90deg);
+}
+.hold-leave circle {
+  fill: none;
+  stroke-width: 3;
+}
+.hold-leave__track {
+  stroke: rgba(47, 58, 42, 0.12);
+}
+.hold-leave__fill {
+  stroke: var(--sch-berry);
+  stroke-dasharray: 94.25;
+  stroke-dashoffset: 94.25;
+  stroke-linecap: round;
+}
+.hold-leave.is-holding .hold-leave__fill {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1.3s linear;
+}
+.hold-leave__x {
+  font-size: 1.15rem;
+  opacity: 0.7;
+}
+.hold-leave__label {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--sch-ink);
+  background: var(--sch-paper);
+  padding: 0.15rem 0.5rem;
+  border-radius: 1rem;
+  opacity: 0.85;
+}
+
+.sticker-book {
+  position: absolute;
+  top: max(0.75rem, env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.4rem;
+  background: var(--sch-paper);
+  border-radius: 1.4rem;
+  box-shadow: var(--sch-shadow);
+  pointer-events: none;
+}
+.sticker-book__slot {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1.5rem;
+  border: 2px dashed rgba(47, 58, 42, 0.22);
+}
+.sticker-book__slot.is-earned {
+  border: 0;
+  background: #fff3c4;
+}
+
+/* --- The map ---------------------------------------------------------------- */
+
+.school-map {
+  position: absolute;
+  left: 50%;
+  bottom: max(0.9rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(52rem, calc(100% - 1.5rem));
+  text-align: center;
+}
+.school-map__level {
+  display: inline-block;
+  margin: 0 0 0.6rem;
+  padding: 0.25rem 0.9rem;
+  border-radius: 1rem;
+  background: var(--sch-paper);
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 500;
+}
+.school-map__level em {
+  font-family: var(--serif);
+  font-style: italic;
+  text-transform: none;
+  font-size: 1.15rem;
+  letter-spacing: 0;
+}
+.school-map__cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: clamp(0.5rem, 1.6vmin, 1rem);
+}
+.activity-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  min-height: 8.5rem;
+  padding: 0.9rem 0.6rem 0.8rem;
+  border-radius: 1.6rem;
+  background: var(--sch-cream);
+  box-shadow: var(--sch-shadow);
+  transition: transform 0.12s;
+}
+.activity-card:active {
+  transform: translateY(3px) scale(0.98);
+}
+.activity-card__icon {
+  font-size: clamp(2.6rem, 7vmin, 3.6rem);
+  line-height: 1.1;
+}
+.activity-card__title {
+  font-weight: 500;
+  font-size: clamp(1rem, 0.8rem + 0.8vmin, 1.3rem);
+}
+.activity-card__idea {
+  font-size: 0.8rem;
+  opacity: 0.7;
+  line-height: 1.3;
+}
+.activity-card__sticker {
+  position: absolute;
+  top: -0.5rem;
+  right: -0.4rem;
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fff3c4;
+  box-shadow: 0 2px 6px rgba(47, 58, 42, 0.25);
+  font-size: 1.3rem;
+  transform: rotate(12deg);
+}
+.school-map__note {
+  margin: 0.7rem 0 0;
+  font-size: 0.75rem;
+  opacity: 0.8;
+  display: inline-block;
+  padding: 0.2rem 0.7rem;
+  background: rgba(255, 250, 240, 0.75);
+  border-radius: 1rem;
+}
+
+/* Narrow screens: cards drop their descriptions. */
+@media (max-width: 560px) {
+  .activity-card {
+    min-height: 0;
+    padding: 0.75rem 0.3rem 0.7rem;
+  }
+  .activity-card__idea {
+    display: none;
+  }
+}
+/* Short (landscape phone) screens: a compact map. */
+@media (max-height: 480px) {
+  .activity-card {
+    min-height: 0;
+    padding: 0.5rem;
+  }
+  .activity-card__idea,
+  .school-map__note {
+    display: none;
+  }
+  .school-map__level {
+    margin-bottom: 0.35rem;
+  }
+}
+
+/* --- Activity controls -------------------------------------------------------- */
+
+.activity-bar {
+  position: absolute;
+  left: max(0.75rem, env(safe-area-inset-left));
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+  pointer-events: none;
+}
+.activity-bar > * {
+  pointer-events: auto;
+}
+.song-buttons {
+  margin-left: auto;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.4rem;
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.6);
+}
+.round-btn {
+  width: var(--sch-round);
+  height: var(--sch-round);
+  border-radius: 50%;
+  background: var(--sch-cream);
+  box-shadow: var(--sch-shadow);
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--sch-round) * 0.48);
+  line-height: 1;
+  transition: transform 0.12s;
+  padding: 0;
+}
+.song-buttons .round-btn {
+  width: calc(var(--sch-round) * 0.8);
+  height: calc(var(--sch-round) * 0.8);
+  font-size: calc(var(--sch-round) * 0.4);
+  box-shadow: 0 3px 0 rgba(47, 58, 42, 0.15);
+}
+.round-btn:active {
+  transform: translateY(3px) scale(0.96);
+}
+.round-btn.is-on {
+  background: var(--sch-sun);
+  box-shadow: 0 0 0 4px #fff, 0 3px 0 rgba(47, 58, 42, 0.2);
+}
+
+/* Loud & Quiet: a big slider on the right, lion at the top, mouse at the bottom. */
+.loudness {
+  --knob: clamp(4.2rem, 10vmin, 5.6rem);
+  position: absolute;
+  /* Below the sticker book, above the activity bar. */
+  right: max(1rem, env(safe-area-inset-right));
+  top: calc(max(0.75rem, env(safe-area-inset-top)) + 9.6rem);
+  bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + var(--sch-round) + 1rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+.loudness__end {
+  font-size: clamp(2rem, 5vmin, 2.8rem);
+  line-height: 1;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.15));
+}
+.loudness__track {
+  position: relative;
+  flex: 1;
+  /* The knob stays inside the track at both ends. */
+  margin: calc(var(--knob) / 2) 0;
+  width: calc(var(--knob) * 0.72);
+  border-radius: 999px;
+  background: var(--sch-paper);
+  box-shadow: var(--sch-shadow);
+  touch-action: none;
+  cursor: grab;
+}
+.loudness__fill {
+  position: absolute;
+  left: 0.45rem;
+  right: 0.45rem;
+  bottom: 0.45rem;
+  height: calc((100% - 0.9rem) * var(--v));
+  border-radius: 999px;
+  background: linear-gradient(to top, #9ad27a, var(--sch-sun) 60%, #ff8a5c);
+}
+.loudness__knob {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% * var(--v) - var(--knob) / 2);
+  width: var(--knob);
+  height: var(--knob);
+  margin-left: calc(var(--knob) / -2);
+  border-radius: 50%;
+  background: #fff;
+  border: 5px solid var(--sch-sun);
+  box-shadow: 0 4px 10px rgba(47, 58, 42, 0.3);
+  pointer-events: none;
+}
+
+/* Phones: across the screen above the buttons, the mouse on the left and the lion on the right. */
+.loudness--across {
+  --knob: 3.6rem;
+  top: auto;
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + var(--sch-round) + 0.9rem);
+  width: min(34rem, calc(100% - 1.5rem));
+  flex-direction: row-reverse;
+}
+.loudness--across .loudness__track {
+  height: calc(var(--knob) * 0.72);
+  width: auto;
+  margin: 0 calc(var(--knob) / 2);
+}
+.loudness--across .loudness__fill {
+  top: 0.45rem;
+  right: auto;
+  height: auto;
+  width: calc((100% - 0.9rem) * var(--v));
+  background: linear-gradient(to right, #9ad27a, var(--sch-sun) 60%, #ff8a5c);
+}
+.loudness--across .loudness__knob {
+  bottom: auto;
+  top: 50%;
+  left: calc(100% * var(--v) - var(--knob) / 2);
+  margin: calc(var(--knob) / -2) 0 0;
+}
+
+/* --- Bubbles in the scene ----------------------------------------------------- */
+
+.name-bubble {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.35rem 0.9rem 0.4rem;
+  border-radius: 1.2rem;
+  background: var(--sch-paper, #fffaf0);
+  color: #2f3a2a;
+  box-shadow: 0 4px 14px rgba(47, 58, 42, 0.25);
+  white-space: nowrap;
+  font-family: var(--sans);
+  animation: bubble 3.2s ease forwards;
+}
+.name-bubble__animal {
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+.name-bubble__instrument {
+  font-size: 0.85rem;
+  color: #d9544a;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+@keyframes bubble {
+  0% {
+    transform: translateY(8px) scale(0.6);
+    opacity: 0;
+  }
+  10% {
+    transform: none;
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.zzz {
+  position: relative;
+  width: 3rem;
+  height: 3rem;
+  font-family: var(--serif);
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 2px 4px rgba(40, 60, 90, 0.45);
+}
+.zzz span {
+  position: absolute;
+  left: 0.6rem;
+  bottom: 0;
+  font-size: 1.2rem;
+  opacity: 0;
+  animation: zzz 2.7s ease-out infinite;
+}
+.zzz span:nth-child(2) {
+  animation-delay: 0.9s;
+  font-size: 1.5rem;
+}
+.zzz span:nth-child(3) {
+  animation-delay: 1.8s;
+  font-size: 1.9rem;
+}
+@keyframes zzz {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(1.4rem, -2.6rem);
+    opacity: 0;
+  }
+}
+
+/* --- Sticker earned ------------------------------------------------------------- */
+
+.sticker-earned {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  background: rgba(255, 246, 214, 0.72);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: fade-in 0.3s ease;
+  overflow: hidden;
+}
+.sticker-earned__burst {
+  position: absolute;
+  width: 160vmax;
+  height: 160vmax;
+  background: repeating-conic-gradient(rgba(255, 207, 77, 0.35) 0 10deg, transparent 10deg 20deg);
+  animation: spin 24s linear infinite;
+}
+.sticker-earned__sticker {
+  position: relative;
+  width: clamp(9rem, 32vmin, 14rem);
+  height: clamp(9rem, 32vmin, 14rem);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: clamp(5rem, 18vmin, 8rem);
+  background: #fff;
+  box-shadow: 0 0 0 10px #fff3c4, 0 14px 40px rgba(47, 58, 42, 0.3);
+  animation: sticker-in 0.7s cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+.sticker-earned__words {
+  position: relative;
+  font-size: clamp(1.6rem, 1rem + 3vmin, 2.6rem);
+  font-weight: 500;
+}
+.sticker-earned__hint {
+  position: relative;
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+@keyframes sticker-in {
+  from {
+    transform: scale(0.2) rotate(-40deg);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* --- Starting up ---------------------------------------------------------------- */
+
+.school-start {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(26rem, calc(100% - 2rem));
+  padding: 1.6rem 1.4rem;
+  border-radius: 2rem;
+  background: var(--sch-paper);
+  box-shadow: var(--sch-shadow);
+  text-align: center;
+}
+.school-start__eyebrow {
+  margin: 0;
+  font-size: 0.75rem;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.school-start__title {
+  margin: 0.2rem 0 0.8rem;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(2.4rem, 8vmin, 3.2rem);
+  color: var(--sch-green-deep);
+}
+.school-start__words,
+.school-start__error {
+  margin: 0 0 0.8rem;
+  font-size: 1.05rem;
+}
+.school-start__error {
+  color: var(--sch-berry);
+}
+.school-start__bar {
+  height: 0.7rem;
+  border-radius: 1rem;
+  background: rgba(47, 58, 42, 0.1);
+  overflow: hidden;
+}
+.school-start__bar div {
+  height: 100%;
+  background: var(--sch-green);
+  transition: width 0.2s;
+}
+.school-start__go {
+  min-width: 12rem;
+  padding: 1rem 2rem;
+  border-radius: 999px;
+  background: var(--sch-sun) !important;
+  box-shadow: var(--sch-shadow);
+  font-size: 1.4rem;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .owl-says__owl,
+  .sticker-earned__burst,
+  .zzz span {
+    animation: none;
+  }
+  .zzz span {
+    opacity: 1;
+  }
+}
