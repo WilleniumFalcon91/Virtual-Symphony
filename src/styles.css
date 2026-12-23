@@ -2197,3 +2197,98 @@ input[type="range"]::-moz-range-thumb {
   fill: #1a0f08;
   font-weight: 700;
 }
+
+/* The fingering strip keeps its height: the music above the transport gives way instead. */
+.fingering {
+  flex: none;
+}
+@media (max-width: 820px) and (orientation: portrait) {
+  /* Practising on an upright phone: the panel takes more of the screen, the stage stays in view above. */
+  .spotlight.is-practice {
+    top: max(calc(var(--safe-t) + 4.6rem), 19vh);
+    gap: 0.45rem;
+  }
+  .spotlight.is-practice .part-sheet {
+    min-height: 6.5rem;
+  }
+  .spotlight.is-practice h2 {
+    font-size: 1.25rem;
+  }
+  .practice {
+    gap: 0.4rem;
+  }
+  .practice__play {
+    width: 2.3rem;
+    height: 2.3rem;
+  }
+  .fingering__card {
+    column-gap: 0.5rem;
+    row-gap: 0.1rem;
+  }
+  .fingering__words {
+    margin-top: 0;
+    font-size: 0.66rem;
+  }
+  .fingering__svg {
+    max-height: 2.5rem;
+  }
+}
+/* Practising on a phone held sideways: too short to stack, so the controls and
+   fingering sit beside the music, across the width of the screen. */
+@media (max-height: 500px) {
+  .spotlight.is-practice {
+    left: calc(var(--edge) + var(--safe-l));
+    width: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 0.8rem;
+    row-gap: 0.4rem;
+  }
+  .spotlight.is-practice > .spotlight__head,
+  .spotlight.is-practice > .practice,
+  .spotlight.is-practice > .fingering {
+    grid-column: 1;
+  }
+  .spotlight.is-practice > .fingering {
+    align-self: start;
+  }
+  .spotlight.is-practice > .part-sheet {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    min-height: 0;
+  }
+  .spotlight.is-practice .spotlight__head h2 {
+    font-size: 1.1rem;
+  }
+  .spotlight.is-practice .practice {
+    gap: 0.3rem;
+  }
+  .spotlight.is-practice .practice__row--chips .chip {
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
+  }
+  .spotlight.is-practice .fingering__svg {
+    max-height: 2.1rem;
+  }
+  .spotlight.is-practice .fingering__note .fingering__name {
+    font-size: 1.05rem;
+  }
+}
+@media (max-height: 500px) {
+  .spotlight.is-practice .spotlight__title .eyebrow {
+    display: none;
+  }
+  .spotlight.is-practice .fingering__card:has(.fingering__keys) .fingering__words {
+    display: none;
+  }
+  .spotlight.is-practice .practice__play {
+    width: 1.95rem;
+    height: 1.95rem;
+  }
+}
+@media (max-height: 500px) {
+  .hud:has(.spotlight.is-practice) .caption {
+    display: none;
+  }
+}
