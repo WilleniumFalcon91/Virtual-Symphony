@@ -2,7 +2,8 @@ import type { InstrumentKind, Note, Part, Score } from "./types";
 
 /**
  * Writes a Score as MusicXML (score-partwise) for engraving: one staff per
- * part, written at concert pitch (double bass an octave up, as it reads).
+ * part (a grand staff for the harpsichord), written at concert pitch (double
+ * bass an octave up, as it reads).
  * Spells pitches from the key, splits notes across barlines with ties,
  * separates overlapping lines into voices, beams by the beat and writes the
  * accidentals a reader needs. Every note gets an id ("<part>-<index>",
@@ -35,6 +36,24 @@ const CLEF: Record<InstrumentKind, Clef> = {
   tuba: { sign: "F", line: 4 },
   timpani: { sign: "F", line: 4 },
 } as Record<InstrumentKind, Clef>;
+
+/** Keyboard parts are written on a grand staff: right hand (treble) above, left hand (bass) below. */
+export const staffCount = (part: Part) => (part.instrument === "harpsichord" ? 2 : 1);
+
+/**
+ * Where a keyboard player's hands divide, for notes starting together (low to
+ * high): a chord spread wider than an octave splits at its widest gap (the
+ * bass in the left hand, the chord above in the right, as in continuo
+ * playing); otherwise at middle C. Returns the lowest right-hand pitch.
+ */
+export function handSplit(notes: number[]): number {
+  if (notes.length > 1 && notes[notes.length - 1] - notes[0] > 12) {
+    let at = 1;
+    for (let i = 1; i < notes.length; i++) if (notes[i] - notes[i - 1] > notes[at] - notes[at - 1]) at = i;
+    return notes[at];
+  }
+  return 60;
+}
 
 const STEPS = ["C", "D", "E", "F", "G", "A", "B"];
 const NATURAL_PC = [0, 2, 4, 5, 7, 9, 11];
@@ -163,8 +182,29 @@ export function sortedNotes(part: Part): Note[] {
   return [...part.notes].sort((a, b) => a.start - b.start || a.midi - b.midi);
 }
 
-export function toMusicXml(score: Score, parts: Part[] = score.parts): string {
-  const fifths = keyFifths(score.key);
+/**
+ * Transposing instruments read their parts written higher than they sound:
+ * B♭ clarinet and trumpet a tone, F horn a fifth. (Orchestral scores here
+ * are at concert pitch; the Practice Room can show the written part.)
+ */
+export const TRANSPOSING: Partial<Record<InstrumentKind, { semitones: number; key: string }>> = {
+  clarinet: { semitones: 2, key: "B\u266D" },
+  trumpet: { semitones: 2, key: "B\u266D" },
+  horn: { semitones: 7, key: "F" },
+};
+
+/** The key signature (in fifths) a part transposed up `semitones` is written in. */
+export function transposedFifths(fifths: number, semitones: number): number {
+  // Each semitone up moves 7 fifths round the circle.
+  let f = fifths + ((((semitones * 7) % 12) + 12) % 12);
+  if (f > 6) f -= 12;
+  if (f < -6) f += 12;
+  return f;
+}
+
+export function toMusicXml(score: Score, parts: Part[] = score.parts, opts: { transpose?: number; label?: string } = {}): string {
+  const shift = opts.transpose ?? 0;
+  const fifths = transposedFifths(keyFifths(score.key), shift);
   const barList = bars(score);
   const q = (beats: number) => Math.round(beats * DIV);
 
@@ -172,35 +212,24 @@ export function toMusicXml(score: Score, parts: Part[] = score.parts): string {
     const clef = CLEF[part.instrument] ?? { sign: "G", line: 2 };
     const notes = sortedNotes(part).map((n, i) => {
       const s = q(n.start);
-      return { ...n, id: `${part.id}-${i}`, s, e: writtenEnd(s, q(n.dur)), midi: n.midi + (clef.octave ?? 0) };
+      return { ...n, id: `${part.id}-${i}`, s, e: writtenEnd(s, q(n.dur)), midi: n.midi + (clef.octave ?? 0) + shift };
     });
 
-    // Chords (same start and end) assigned to voices that don't overlap.
-    const groups: (typeof notes)[] = [];
-    for (const n of notes) {
-      const g = groups.find((g) => g[0].s === n.s && g[0].e === n.e);
-      if (g) g.push(n);
-      else groups.push([n]);
-    }
-    groups.sort((a, b) => a[0].s - b[0].s);
-    const voices: { end: number; groups: (typeof notes)[] }[] = [];
-    for (const g of groups) {
-      let v = voices.find((v) => v.end <= g[0].s);
-      if (!v) {
-        if (voices.length >= 4) {
-          // Too many simultaneous lines: shorten the earliest-ending voice's last chord.
-          v = voices.reduce((a, b) => (a.end < b.end ? a : b));
-          const last = v.groups[v.groups.length - 1];
-          for (const n of last) n.e = Math.max(n.s + 3, g[0].s);
-        } else {
-          v = { end: 0, groups: [] };
-          voices.push(v);
-        }
+    // A keyboard part: each note to the right hand's staff (1) or the left's (2).
+    const grand = staffCount(part) === 2;
+    let staffNotes = [notes];
+    if (grand) {
+      const right: typeof notes = [];
+      const left: typeof notes = [];
+      const byStart = new Map<number, typeof notes>();
+      for (const n of notes) byStart.set(n.s, [...(byStart.get(n.s) ?? []), n]);
+      for (const group of byStart.values()) {
+        const split = handSplit(group.map((n) => n.midi).sort((a, b) => a - b));
+        for (const n of group) (n.midi >= split ? right : left).push(n);
       }
-      v.groups.push(g);
-      v.end = g[0].e;
+      staffNotes = [right, left];
     }
-    if (!voices.length) voices.push({ end: 0, groups: [] });
+    const staves = staffNotes.map((ns) => voicesFor(ns));
 
     const measures = barList.map((bar, bi) => {
       const b0 = q(bar.start);
@@ -211,22 +240,28 @@ export function toMusicXml(score: Score, parts: Part[] = score.parts): string {
         body += "<attributes>";
         if (bi === 0) body += `<divisions>${DIV}</divisions><key><fifths>${fifths}</fifths></key>`;
         body += `<time><beats>${bar.num}</beats><beat-type>${bar.den}</beat-type></time>`;
-        if (bi === 0) body += `<clef><sign>${clef.sign}</sign><line>${clef.line}</line></clef>`;
+        if (bi === 0 && grand) body += `<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>`;
+        else if (bi === 0) body += `<clef><sign>${clef.sign}</sign><line>${clef.line}</line></clef>`;
         body += "</attributes>";
       }
       if (bi === 0 && pi === 0) {
         const bpm = Math.round(score.tempo[0]?.bpm ?? 100);
         body += `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${bpm}</per-minute></metronome></direction-type><sound tempo="${bpm}"/></direction>`;
       }
-      // Accidental state for this bar, per written step+octave.
-      const shown = new Map<string, number>();
+      // Accidental state for this bar, per written step+octave (each staff its own).
+      let shown = new Map<string, number>();
+      // The staff being written (0-based) and its <staff> element (grand staff only).
+      let si = 0;
+      let st = "";
       const keyAlter = (step: string) => {
         const i = SHARP_ORDER.indexOf(step);
         if (fifths > 0 && i < fifths) return 1;
         if (fifths < 0 && 6 - i < -fifths) return -1;
         return 0;
       };
-      const writeVoice = (voice: (typeof voices)[number], vi: number) => {
+      const writeVoice = (voice: (typeof staves)[number][number], vi: number) => {
+        // Voices 1–4 on the upper staff, 5–8 on the lower.
+        const vn = si * 4 + vi + 1;
         const events: Event[] = [];
         let pos = 0;
         const pushRest = (len: number) => {
@@ -251,7 +286,7 @@ export function toMusicXml(score: Score, parts: Part[] = score.parts): string {
         }
         if (vi === 0) {
           if (pos === 0) {
-            body += `<note><rest measure="yes"/><duration>${blen}</duration><voice>1</voice></note>`;
+            body += `<note><rest measure="yes"/><duration>${blen}</duration><voice>${vn}</voice>${st}</note>`;
             return blen;
           }
           if (pos < blen) pushRest(blen - pos);
@@ -285,7 +320,7 @@ export function toMusicXml(score: Score, parts: Part[] = score.parts): string {
           const type = `<type>${ev.value.type}</type>${"<dot/>".repeat(ev.value.dots)}`;
           const tm = ev.value.tuplet ? "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>" : "";
           if (!ev.notes.length) {
-            body += vi === 0 ? `<note><rest/><duration>${ev.len}</duration><voice>${vi + 1}</voice>${type}${tm}</note>` : `<forward><duration>${ev.len}</duration><voice>${vi + 1}</voice></forward>`;
+            body += vi === 0 ? `<note><rest/><duration>${ev.len}</duration><voice>${vn}</voice>${type}${tm}${st}</note>` : `<forward><duration>${ev.len}</duration><voice>${vn}</voice>${st}</forward>`;
             return;
           }
           [...ev.notes].sort((a, b) => a.midi - b.midi).forEach((n, c) => {
@@ -300,14 +335,20 @@ export function toMusicXml(score: Score, parts: Part[] = score.parts): string {
             const ties = (n.tieStop ? '<tie type="stop"/>' : "") + (n.tieStart ? '<tie type="start"/>' : "");
             const tied = (n.tieStop ? '<tied type="stop"/>' : "") + (n.tieStart ? '<tied type="start"/>' : "");
             const id = n.tieStop ? `${n.id}~${ev.pos + b0}` : n.id;
-            body += `<note id="${id}">${c ? "<chord/>" : ""}<pitch><step>${p.step}</step>${p.alter ? `<alter>${p.alter}</alter>` : ""}<octave>${p.octave}</octave></pitch><duration>${ev.len}</duration>${ties}<voice>${vi + 1}</voice>${type}${tm}${acc}${c ? "" : beams[k].join("")}${tied ? `<notations>${tied}</notations>` : ""}</note>`;
+            body += `<note id="${id}">${c ? "<chord/>" : ""}<pitch><step>${p.step}</step>${p.alter ? `<alter>${p.alter}</alter>` : ""}<octave>${p.octave}</octave></pitch><duration>${ev.len}</duration>${ties}<voice>${vn}</voice>${type}${tm}${acc}${st}${c ? "" : beams[k].join("")}${tied ? `<notations>${tied}</notations>` : ""}</note>`;
           });
         });
         return pos;
       };
-      voices.forEach((v, vi) => {
-        const used = writeVoice(v, vi);
-        if (vi < voices.length - 1 && used > 0) body += `<backup><duration>${used}</duration></backup>`;
+      staves.forEach((voices, s) => {
+        si = s;
+        st = grand ? `<staff>${s + 1}</staff>` : "";
+        shown = new Map();
+        voices.forEach((v, vi) => {
+          const used = writeVoice(v, vi);
+          const last = s === staves.length - 1 && vi === voices.length - 1;
+          if (!last && used > 0) body += `<backup><duration>${used}</duration></backup>`;
+        });
       });
       const final = bi === barList.length - 1 ? '<barline location="right"><bar-style>light-heavy</bar-style></barline>' : "";
       return `<measure number="${bi + 1}">${body}${final}</measure>`;
@@ -315,7 +356,37 @@ export function toMusicXml(score: Score, parts: Part[] = score.parts): string {
     return `<part id="P${pi + 1}">${measures.join("")}</part>`;
   });
 
-  const list = parts.map((p, i) => `<score-part id="P${i + 1}"><part-name>${esc(p.name)}</part-name></score-part>`).join("");
+  const list = parts.map((p, i) => `<score-part id="P${i + 1}"><part-name>${esc(opts.label ?? p.name)}</part-name></score-part>`).join("");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="4.0"><work><work-title>${esc(score.title)}</work-title></work><part-list>${list}</part-list>${partXml.join("")}</score-partwise>`;
+}
+
+/** Chords (same start and end) assigned to voices that don't overlap (at most four). */
+function voicesFor<N extends { s: number; e: number }>(notes: N[]): { end: number; groups: N[][] }[] {
+  const groups: N[][] = [];
+  for (const n of notes) {
+    const g = groups.find((g) => g[0].s === n.s && g[0].e === n.e);
+    if (g) g.push(n);
+    else groups.push([n]);
+  }
+  groups.sort((a, b) => a[0].s - b[0].s);
+  const voices: { end: number; groups: N[][] }[] = [];
+  for (const g of groups) {
+    let v = voices.find((v) => v.end <= g[0].s);
+    if (!v) {
+      if (voices.length >= 4) {
+        // Too many simultaneous lines: shorten the earliest-ending voice's last chord.
+        v = voices.reduce((a, b) => (a.end < b.end ? a : b));
+        const last = v.groups[v.groups.length - 1];
+        for (const n of last) n.e = Math.max(n.s + 3, g[0].s);
+      } else {
+        v = { end: 0, groups: [] };
+        voices.push(v);
+      }
+    }
+    v.groups.push(g);
+    v.end = g[0].e;
+  }
+  if (!voices.length) voices.push({ end: 0, groups: [] });
+  return voices;
 }

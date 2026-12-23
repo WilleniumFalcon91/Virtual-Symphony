@@ -5,6 +5,8 @@ import { ToneMappingMode } from "postprocessing";
 import { Suspense, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import * as THREE from "three";
 import { PEEK, clock, getEngine, useSymphony, type CameraPreset } from "../state/store";
+import { spotlightLayout } from "../ui/device";
+import { SectionTargets } from "./SectionTargets";
 import { ChristmasTree } from "./ChristmasTree";
 import { CHANDELIER_LIGHTS, HALL, Hall } from "./Hall";
 import { Orchestra } from "./Orchestra";
@@ -31,6 +33,7 @@ function CameraDirector() {
   const controls = useRef<CameraControls>(null!);
   const preset = useSymphony((s) => s.camera);
   const performance = useSymphony((s) => s.performance);
+  const spotlight = useSymphony((s) => s.spotlight);
   const camera = useThree((s) => s.camera);
   const follow = useRef({ part: "", since: -99, phrase: -1, push: 0, shot: "" });
   const fwd = new THREE.Vector3();
@@ -47,17 +50,36 @@ function CameraDirector() {
   }, []);
 
   useEffect(() => {
+    const c = controls.current;
+    if (spotlight) {
+      // Glide to the section, seen from the audience's side and a little above,
+      // further back and higher for the rows at the back.
+      const [x, y, z] = sectionCentre(spotlight);
+      const r = Math.hypot(x - PODIUM[0], z - PODIUM[2]);
+      const dir = new THREE.Vector3(x < 0 ? -0.3 : 0.3, 0.48 + r * 0.03, 1).normalize();
+      const d = 6.2 + r * 0.35;
+      void c.setLookAt(x + dir.x * d, y + dir.y * d, z + dir.z * d, x, y - 0.2, z, true);
+      // Keep the section clear of the panel: shift the view toward the open side.
+      const fovHalf = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2);
+      const { side, fraction } = spotlightLayout();
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      const half = d * Math.tan(fovHalf);
+      if (side === "right") void c.setFocalOffset(fraction * half * aspect, 0, 0, true);
+      else void c.setFocalOffset(0, fraction * half, 0, true);
+      return;
+    }
+    void c.setFocalOffset(0, 0, 0, true);
     if (preset === "follow") {
       follow.current = { part: "", since: -99, phrase: -1, push: 0, shot: "" };
       return;
     }
     const v = VIEWS[preset];
-    void controls.current.setLookAt(...v.pos, ...v.target, true);
-  }, [preset]);
+    void c.setLookAt(...v.pos, ...v.target, true);
+  }, [preset, spotlight, camera]);
 
   useFrame((state, dt) => {
     const t = clock.time;
-    if (preset === "follow") {
+    if (preset === "follow" && !spotlight) {
       const f = follow.current;
       const c = controls.current;
       const phase = stage.phase;
@@ -154,6 +176,15 @@ function Lighting() {
     const [x, y, z] = sectionCentre("solo");
     return [x, y - 0.3, z];
   }, []);
+  // The Spotlight: a real one, on the section the visitor picked.
+  const spotlight = useSymphony((s) => s.spotlight);
+  const pickSpot = useRef<THREE.SpotLight>(null!);
+  const pickAim = useMemo<[number, number, number]>(() => {
+    if (!spotlight) return [0, STAGE_FLOOR, -4];
+    const [x, y, z] = sectionCentre(spotlight);
+    return [x, y - 0.6, z];
+  }, [spotlight]);
+  const pick = useRef(0);
 
   useFrame((_, dt) => {
     const phase = stage.phase;
@@ -175,6 +206,9 @@ function Lighting() {
     soloSpot.current.intensity = solo.current * 420;
     soloSpot.current.visible = solo.current > 0.01;
     const bows = phase === "entrance" || phase === "poised" || (phase === "ovation" && pt < 7);
+    pick.current += ((spotlight ? 1 : 0) - pick.current) * (1 - Math.exp(-dt * 2.2));
+    pickSpot.current.intensity = pick.current * 380;
+    pickSpot.current.visible = pick.current > 0.01;
     const ps = podiumSpot.current;
     ps.intensity += ((bows ? 260 : 0) - ps.intensity) * (1 - Math.exp(-dt * 1.5));
     ps.visible = ps.intensity > 1;
@@ -202,6 +236,7 @@ function Lighting() {
       <Spot aim={LEFT_AIM} position={[-12, 12, 2]} angle={0.45} penumbra={0.9} intensity={160} distance={40} decay={1.6} color="#ffd6a8" />
       <Spot aim={RIGHT_AIM} position={[12, 12, 2]} angle={0.45} penumbra={0.9} intensity={160} distance={40} decay={1.6} color="#ffd6a8" />
       <Spot ref={soloSpot} aim={soloAim} position={[soloAim[0] + 1.5, 13, soloAim[2] + 4]} angle={0.12} penumbra={0.7} intensity={0} distance={30} decay={1.4} color="#fff0d8" />
+      <Spot ref={pickSpot} aim={pickAim} position={[pickAim[0] * 0.6, 13.5, pickAim[2] + 6]} angle={0.15} penumbra={0.8} intensity={0} distance={34} decay={1.4} color="#fff1d6" />
       <Spot ref={podiumSpot} aim={PODIUM_AIM} position={[PODIUM[0] - 1, 13, PODIUM[2] + 5]} angle={0.11} penumbra={0.75} intensity={0} distance={30} decay={1.4} color="#ffeccc" />
       <pointLight position={[0, 9, -9]} intensity={50} distance={18} decay={1.8} color="#ffcf8a" />
       {CHANDELIER_LIGHTS.map((p, i) => (
@@ -211,6 +246,7 @@ function Lighting() {
   );
 }
 
+const STAGE_FLOOR = 1.1;
 const KEY_AIM: [number, number, number] = [0, 1.1, -4];
 const PODIUM_AIM: [number, number, number] = [PODIUM[0], PODIUM[1] + 0.8, PODIUM[2]];
 const LEFT_AIM: [number, number, number] = [2, 1.2, -5];
@@ -268,6 +304,7 @@ export function Scene() {
         <Hall />
         <ChristmasTree />
         <Orchestra />
+        <SectionTargets />
       </Suspense>
       <Lighting />
       <DustMotes />

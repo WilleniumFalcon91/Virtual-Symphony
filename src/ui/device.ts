@@ -84,3 +84,18 @@ export function useDeviceIntegration() {
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
   }, [playing]);
 }
+
+/**
+ * Where the Spotlight panel sits, and how much of the screen it covers:
+ * a column on the right on wide screens, a sheet along the bottom on phones
+ * held upright, the right half on short (landscape phone) screens. Matches
+ * .spotlight in styles.css; the camera uses it to keep the section in view.
+ */
+export function spotlightLayout(): { side: "right" | "bottom"; fraction: number } {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (h <= 500) return { side: "right", fraction: 0.5 };
+  if (w <= 820 && h > w) return { side: "bottom", fraction: 0.58 };
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return { side: "right", fraction: Math.min(1, (Math.min(34 * rem, w * 0.44) + 1.4 * rem) / w) };
+}

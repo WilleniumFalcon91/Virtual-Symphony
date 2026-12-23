@@ -4,6 +4,7 @@ import { Performance } from "../music/performance";
 import { PROGRAMMES } from "../music/library";
 import { pachelbelCanon } from "../music/library/baroque";
 import { tuningScore } from "../music/tuning";
+import { bars } from "../music/notation";
 import type { Score } from "../music/types";
 import { APPLAUSE_HOLD, CEREMONY, setPhase, type Phase } from "../stage/stageState";
 import { preferPlaybackAudio } from "../ui/device";
@@ -21,6 +22,23 @@ export const CAMERA_PRESETS: { id: CameraPreset; label: string }[] = [
   { id: "brass", label: "Behind the Brass" },
   { id: "follow", label: "Follow the Music" },
 ];
+
+/** The Practice Room: the spotlit part, at your own speed, a few bars at a time. */
+export interface Practice {
+  /** Playback speed, 0.4–1. */
+  rate: number;
+  /** Bars to repeat (1-based, inclusive), or null to play through. */
+  loop: [number, number] | null;
+  metronome: boolean;
+  /** Show transposing instruments at written pitch. */
+  written: boolean;
+  /** What you hear: the whole orchestra, the part alone, or everyone but the part (to play along). */
+  listen: "with" | "alone" | "without";
+  /** Show how to play each note (strings and brass). */
+  fingering: boolean;
+}
+
+export const PRACTICE_DEFAULT: Practice = { rate: 0.75, loop: null, metronome: true, written: true, listen: "with", fingering: true };
 
 interface State {
   status: "lobby" | "loading" | "ready";
@@ -43,6 +61,12 @@ interface State {
   banner: boolean;
   /** Kids mode: the orchestra as storybook animals. */
   kids: boolean;
+  /** The section in the spotlight (its part id): camera, light and its own music in a panel. */
+  spotlight: string | null;
+  /** "Hear just me": the rest of the orchestra drops back while a section is in the spotlight. */
+  hearJust: boolean;
+  /** The Practice Room, open on the spotlit part (the concert waits). */
+  practice: Practice | null;
   quality: Quality;
   volume: number;
   enter: () => Promise<void>;
@@ -55,6 +79,11 @@ interface State {
   setView: (v: "hall" | "score") => void;
   setBanner: (on: boolean) => void;
   setKids: (on: boolean) => void;
+  setSpotlight: (partId: string | null) => void;
+  setHearJust: (on: boolean) => void;
+  /** Open the Practice Room on the spotlit part, or (null) go back to the concert. */
+  setPracticing: (on: boolean) => void;
+  setPractice: (change: Partial<Practice>) => void;
   /** Move to the next or previous piece in the programme; keeps playing if it was. */
   skip: (dir: 1 | -1) => Promise<void>;
   setVolume: (v: number) => void;
@@ -161,6 +190,9 @@ export const useSymphony = create<State>((set, get) => ({
   view: params.get("view") === "score" ? "score" : "hall",
   banner: params.get("view") === "banner" || (!PEEK && readBanner()),
   kids: params.has("kids") || (!PEEK && readKids()),
+  spotlight: PEEK ? params.get("spotlight") : null,
+  hearJust: false,
+  practice: null,
   // Always the full staging; the hall's performance monitor lowers resolution on slow devices.
   quality: "high",
   volume: 0.9,
@@ -173,6 +205,11 @@ export const useSymphony = create<State>((set, get) => ({
       engine ??= new AudioEngine();
       engine.onEnded = () => {
         set({ playing: false });
+        if (get().practice) {
+          // Practice: back to the start, ready to go again.
+          engine?.seek(0);
+          return;
+        }
         enterPhase("ovation");
         // Applause swells, holds through the bows, then dies away naturally (~7 s).
         stopApplause = engine?.applause("ovation", APPLAUSE_HOLD.ovation) ?? null;
@@ -200,6 +237,18 @@ export const useSymphony = create<State>((set, get) => ({
 
   toggle: () => {
     if (!engine || get().status !== "ready" || get().switching) return;
+    if (get().practice) {
+      // Practice: no ceremony, just play and stop.
+      if (engine.playing) {
+        engine.pause();
+        set({ playing: false });
+      } else {
+        enterPhase("music");
+        void engine.play(engine.time >= get().performance.duration - 0.05 ? 0 : engine.time);
+        set({ playing: true });
+      }
+      return;
+    }
     const phase = get().phase;
     if (phase === "tuning" || phase === "entrance" || phase === "poised") {
       // Skip the ceremony: straight to the downbeat.
@@ -243,6 +292,9 @@ export const useSymphony = create<State>((set, get) => ({
     if (score.id === get().score.id || get().switching) return;
     const performance = new Performance(score);
     cancelCeremony();
+    // The spotlit section may not play in the next piece.
+    if (get().practice) get().setPracticing(false);
+    set({ spotlight: null, hearJust: false });
     if (!PEEK) enterPhase("idle");
     set({ tuning: null });
     engine?.pause();
@@ -279,6 +331,52 @@ export const useSymphony = create<State>((set, get) => ({
     }
     set({ banner });
   },
+  setSpotlight: (spotlight) => {
+    const known = spotlight && get().performance.parts.has(spotlight) ? spotlight : null;
+    if (!known && get().practice) get().setPracticing(false);
+    // Another section's bars are another loop.
+    if (known && get().practice && known !== get().spotlight) set({ practice: { ...get().practice!, loop: null } });
+    set({ spotlight: known, hearJust: known ? get().hearJust : false });
+    applyPractice();
+    applyMix();
+  },
+  setPracticing: (on) => {
+    const st = get();
+    if (on === !!st.practice || (on && !st.spotlight)) return;
+    cancelCeremony();
+    set({ tuning: null });
+    const beat = st.performance.tempo.secToBeat(clock.time);
+    engine?.pause();
+    if (on) {
+      // Practise to a steady beat: the score exactly as written, no rubato or ensemble drift.
+      concertPerformance = st.performance;
+      const steady = new Performance(st.score, { humanize: false, tail: 1.5 });
+      set({ performance: steady, practice: { ...PRACTICE_DEFAULT }, playing: false });
+    } else {
+      const back = concertPerformance ?? new Performance(st.score);
+      concertPerformance = null;
+      set({ performance: back, practice: null, playing: false });
+    }
+    const perf = get().performance;
+    if (engine) {
+      engine.setPerformance(perf);
+      engine.seek(perf.tempo.beatToSec(Math.max(0, beat)));
+    }
+    enterPhase(on ? "music" : clock.time > 0.05 ? "music" : "idle");
+    applyPractice();
+    applyMix();
+  },
+  setPractice: (change) => {
+    const p = get().practice;
+    if (!p) return;
+    set({ practice: { ...p, ...change } });
+    applyPractice();
+    applyMix();
+  },
+  setHearJust: (hearJust) => {
+    set({ hearJust });
+    applyMix();
+  },
   setKids: (kids) => {
     try {
       localStorage.setItem(KIDS_KEY, kids ? "1" : "0");
@@ -300,6 +398,42 @@ export const useSymphony = create<State>((set, get) => ({
     set({ volume });
   },
 }));
+
+/** The concert's own (humanized) performance, kept while the Practice Room plays a steady one. */
+let concertPerformance: Performance | null = null;
+
+/** Each section's fader: everyone at full, or the spotlit section alone with the others well back. */
+function applyMix() {
+  const { spotlight, hearJust, performance, practice } = useSymphony.getState();
+  if (!engine) return;
+  for (const part of performance.score.parts) {
+    const me = part.id === spotlight;
+    let gain = !spotlight || !hearJust || me ? 1 : 0.1;
+    if (practice && spotlight) {
+      if (practice.listen === "alone") gain = me ? 1 : 0;
+      else if (practice.listen === "without") gain = me ? 0 : 1;
+      else gain = 1;
+    }
+    engine.setPartGain(part.id, gain, 0.3);
+  }
+}
+
+/** The bars a practice loop covers, as seconds of the performance. */
+export function loopSeconds(score: Score, perf: Performance, loop: [number, number]): [number, number] {
+  const all = bars(score);
+  const a = all[Math.max(0, Math.min(all.length - 1, loop[0] - 1))];
+  const b = all[Math.max(0, Math.min(all.length - 1, loop[1] - 1))];
+  return [perf.tempo.beatToSec(a.start), perf.tempo.beatToSec(b.start + b.beats)];
+}
+
+/** Speed, loop and metronome into the engine. */
+function applyPractice() {
+  const { practice, performance, score } = useSymphony.getState();
+  if (!engine) return;
+  engine.rate = practice?.rate ?? 1;
+  engine.metronome = !!practice?.metronome;
+  engine.setLoopRange(practice?.loop ? loopSeconds(score, performance, practice.loop) : null);
+}
 
 function enterPhase(phase: Phase) {
   setPhase(phase);
@@ -337,3 +471,6 @@ async function beginConcert() {
 }
 
 if (PEEK) setPhase("music");
+
+// Dev only: lets test scripts inspect the concert (window.__symphony, window.__engine()).
+if (import.meta.env.DEV) Object.assign(window, { __symphony: useSymphony, __engine: getEngine });

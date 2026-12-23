@@ -46,6 +46,40 @@ spark leaps to it from the part's previous note, and played notes stay lit. The
 "Score Strip" switch in the transport shows the same score as a strip along the
 bottom of the hall; it is on for new visitors and remembered once changed. Both views share one renderer (`src/score/`).
 
+**The Spotlight**: click (or tap) any section of the orchestra. Hovering names
+it; a click sends the camera gliding to it, lights it with a stage spotlight and
+opens its own part as sheet music (its clef, key and time signatures, tempo and
+bar numbers, wrapped like a printed part) with each note glowing in the
+section's colour as it sounds. The page follows the music a system at a time,
+tapping a note takes the concert there, and "Hear just the …" brings the rest of
+the orchestra right down. ‹ › (or the arrow keys) step through the sections, Esc
+closes; a card says how the instrument makes its sound and the part's range.
+The concert carries on underneath (`src/ui/Spotlight.tsx`, `src/score/PartSheet.tsx`,
+`src/stage/SectionTargets.tsx`).
+
+**The Practice Room**: "Practise this part" in the Spotlight pauses the concert
+and opens a practice room on that part, played exactly as written (no rubato) so
+it keeps a steady beat. Choose the speed (40–100%, pitch unchanged, the tempo
+shown), a metronome that clicks on every beat (louder on the downbeat), and
+"Loop bars…": tap the first and last bar on the music and they repeat seamlessly.
+Listen to everyone, just the part, or "Play along" (the orchestra without it).
+Clarinets and trumpets (in B♭) and horns (in F) can be shown at written pitch, as
+the players read them. Esc or ✕ goes back to the concert, where you left it.
+For strings and brass, a **fingering** strip shows how to play the note sounding
+now and the next one: string, finger and hand position on a fingerboard; the
+valves on trumpet, horn (F side) and tuba (CC); the slide position on the
+trombone. They're worked out from the pitch (`src/music/fingering.ts`): standard
+learner's choices, first position and open strings where they fit. Flute, oboe,
+clarinet and bassoon show the thumb and six main holes (half-holes and partly
+covered holes included) with the extra keys named, from the basic charts of the
+Woodwind Fingering Guide (wfg.woodwind.org); the clarinet goes by written pitch.
+The harpsichord's part is engraved as keyboard music (a grand staff: right hand
+in the treble clef, left hand in the bass, split as a continuo player divides
+them), and its keyboard diagram lights the keys sounding, the bass in the left
+hand and the chord above in the right; the timpani show which of four drums
+(32, 29, 26 and 23 inch, each pitch on the drum where it sounds best) and which
+hand, alternating and starting with the right after a pause.
+
 **Kids Mode** (the paw button in the top bar) turns the orchestra into a
 storybook band of animals: bunnies, mice, frogs and a fox on violins, cats and
 foxes on violas, bears and frogs on the cellos, bears on the basses and low
@@ -57,6 +91,21 @@ sweep with every beat and whose stare fixes each section it cues; all in
 waistcoats, pinafores and bow ties. They play exactly as the human orchestra does: same
 skeleton and motions, a different costume (`src/stage/animals.ts`). The choice
 is remembered; add `&kids` to a peek URL to preview it.
+
+**The Music School** (the second door in the lobby, or the owl button in the
+hall's top bar): music lessons with the Kids Mode animals as a band of four on a
+meadow bandstand (bunny on violin, duck on flute, bear on cello, frog on drums),
+conducted by the owl. Level 0, *Little Ears*, is for toddlers with a grown-up:
+
+- **Meet the Band**: the band is asleep; tap an animal to wake it, and it joins in.
+- **Loud & Quiet**: a big slider makes the band play loud (lion) or quiet (mouse).
+- **Who's Playing?**: the animals hide in bushes and one plays; tap the bush you hear.
+
+Nothing is ever wrong (a wrong bush shows who's resting), each game earns a
+sticker (kept on the device), and the owl's words at the top are text for a
+grown-up to read aloud. Leaving needs a press-and-hold, so small hands stay in.
+The songs are traditional (Twinkle Twinkle, Mary Had a Little Lamb, Row Row Row
+Your Boat), arranged in `src/school/songs.ts`. Open `/?school` to go straight in.
 
 **Ask the Maestro** (hidden for now behind a feature flag): describe a scene or
 feeling and the orchestra composes a new piece for it and performs it, and
@@ -95,7 +144,8 @@ src/music/        Score model, meter & tempo maps, Performance timeline (+ loudn
   import/         midi.ts (Standard MIDI File reader), lilypond.ts (LilyPond subset reader),
                   musicxml.ts (MusicXML reader: transposition, ties, voices, repeats),
                   edition.ts (quantise, doublings, harmonic analysis, continuo realisation)
-src/audio/        AudioEngine: smplr samplers → HRTF panners → convolution hall reverb
+src/audio/        AudioEngine: smplr samplers → per-part faders → HRTF panners → convolution
+                  reverb; live speed (rate), dynamics and looping; one shared AudioContext
 src/stage/        Three.js / R3F: Hall, seating chart, procedural instruments,
                   IK-driven musicians, conductor, cameras, lighting, postprocessing;
                   stageState.ts: the ritual phase, beat and loudness shared per frame
@@ -107,7 +157,12 @@ src/score/        The lit score: music/notation.ts writes MusicXML, Verovio (WAS
                   first use) engraves it, engrave.ts rasterises tiles on demand;
                   ScoreView.tsx: paper, glowing notes, sparks and camera in shaders
 src/ui/           Lobby, programme, Maestro panel, seat picker, captions, transport
-src/state/        zustand store; playback clock read per frame (no React re-renders)
+src/state/        zustand store; playback clock read per frame (no React re-renders);
+                  app.ts: which building is open (concert hall or Music School)
+src/school/       The Music School: songs.ts (children's songbook for the meadow band),
+                  store.ts (activities, stickers, the band's own looping AudioEngine),
+                  Meadow.tsx (bandstand scene, reusing the stage's animal musicians),
+                  School.tsx (the map, the Level 0 activities, stickers, grown-up exit)
 ```
 
 Key idea: `Performance` resolves the score to seconds once. The audio scheduler
