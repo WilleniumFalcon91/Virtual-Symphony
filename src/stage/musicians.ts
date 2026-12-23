@@ -268,7 +268,7 @@ export class StringPlayer {
     RIGS[kind].bowRest.dir.normalize();
     // A standing soloist: the same playing position, raised to standing hip height.
     this.rig = opts.standing ? liftRig(RIGS[kind], STANDING_HIP - RIGS[kind].hipY) : RIGS[kind];
-    this.fig = new Figure({ seed, seated: !opts.standing, hipY: this.rig.hipY, gown: seed % 2 === 0 });
+    this.fig = new Figure({ seed, seated: !opts.standing, hipY: this.rig.hipY, gown: seed % 2 === 0, role: kind });
     this.inst = buildBowedInstrument(this.rig.scale, this.rig.deep, this.rig.endpin);
     this.bow = buildBow(this.rig.bowLength);
     this.root.add(this.fig.root, this.inst, this.bow);
@@ -409,6 +409,8 @@ export class HarpsichordStation {
   private sharps: THREE.InstancedMesh;
   private keyIndex = new Map<number, { mesh: THREE.InstancedMesh; i: number; x: number }>();
   private lastT = 0;
+  /** 0–1: how much showmanship (kids mode's raccoon, while playing). */
+  private flair = 0;
   private lh = new THREE.Vector3(0.2, 0.86, 0.02);
   private rh = new THREE.Vector3(-0.05, 0.86, 0.02);
   private dummy = new THREE.Object3D();
@@ -516,7 +518,7 @@ export class HarpsichordStation {
     this.layoutKeys(new Set());
 
     // Player on a bench, facing the keyboard.
-    this.fig = new Figure({ seed, seated: true, hipY: 0.52 });
+    this.fig = new Figure({ seed, seated: true, hipY: 0.52, role: "harpsichord" });
     this.fig.root.position.set(0, 0, -0.62);
     const bench = box(mat.darkWood, [0, 0.46, -0.66], [0.7, 0.06, 0.34], [0, 0, 0], true);
     const cushion = box(mat.velvet, [0, 0.5, -0.66], [0.68, 0.03, 0.32]);
@@ -563,10 +565,16 @@ export class HarpsichordStation {
 
     // Hands hover over the keys they're playing, local to the player.
     const kx = (m: number) => (this.keyIndex.get(Math.round(m))?.x ?? 0);
-    const press = Math.max(0, onset) * 0.012;
-    const y = this.keyY + 0.035 - press;
-    if (lowest < Infinity) this.lh.x = damp(this.lh.x, kx(lowest), 14, dt);
-    if (count) this.rh.x = damp(this.rh.x, kx(sum / count), 14, dt);
+    // Kids mode's raccoon is a showman: quicker hands that spring off the keys between notes.
+    const virtuoso = this.fig.species === "raccoon";
+    const playing = count || lowest < Infinity ? 1 : 0;
+    this.flair = damp(this.flair, virtuoso ? playing : 0, 3, dt);
+    const press = Math.max(0, onset) * 0.012 * (virtuoso ? 1.6 : 1);
+    const hop = virtuoso ? (1 - Math.max(0, onset)) * 0.028 * this.flair : 0;
+    const y = this.keyY + 0.035 - press + hop;
+    const quick = virtuoso ? 26 : 14;
+    if (lowest < Infinity) this.lh.x = damp(this.lh.x, kx(lowest), quick, dt);
+    if (count) this.rh.x = damp(this.rh.x, kx(sum / count), quick, dt);
     this.lh.y = damp(this.lh.y, y, 30, dt);
     this.rh.y = damp(this.rh.y, y, 30, dt);
     // Into the figure's frame (it sits 0.62 m back).
@@ -583,8 +591,19 @@ export class HarpsichordStation {
     const rest = ni >= 0 ? t - notes[ni].t1 : Infinity;
     const pres = this.presence;
     pres.update(t, dt, gap, rest, count || lowest < Infinity ? 1 : 0.3);
-    this.fig.torso.rotation.set(0.12 + pres.lean, (this.lh.x + this.rh.x) * 0.25, pres.sway + Math.sin(t * 0.7) * 0.008);
-    this.fig.head.rotation.set(0.3 * (1 - pres.watch) - 0.05 * pres.watch, pres.podiumYaw * pres.watch, 0);
+    // The raccoon rocks into the keys, nods on the notes and tilts its head with the phrase.
+    const f = this.flair;
+    const bob = Math.max(0, onset) * 0.14 * f;
+    this.fig.torso.rotation.set(
+      0.12 + pres.lean + f * (0.06 + Math.sin(t * 2.1) * 0.03),
+      (this.lh.x + this.rh.x) * (0.25 + f * 0.35),
+      pres.sway + Math.sin(t * 0.7) * 0.008 + f * Math.sin(t * 1.6) * 0.05,
+    );
+    this.fig.head.rotation.set(
+      0.3 * (1 - pres.watch) - 0.05 * pres.watch + bob,
+      pres.podiumYaw * pres.watch + f * (this.rh.x * 0.6),
+      f * Math.sin(t * 2.4 + 0.6) * 0.16,
+    );
   }
 }
 
@@ -635,7 +654,7 @@ export class Conductor {
     private perf: Performance,
     entryYaw: Record<string, number>,
   ) {
-    this.fig = new Figure({ seed: 4, seated: false, hipY: 0.98 });
+    this.fig = new Figure({ seed: 4, seated: false, hipY: 0.98, role: "conductor" });
     this.root.add(this.fig.root);
     this.baton = new THREE.Mesh(GEO.cyl, mat.baton);
     this.baton.castShadow = true;
@@ -751,7 +770,12 @@ export class Conductor {
     for (const e of this.entries) if (t > e.t - 1.5 && t < e.t + 3) yaw = e.yaw;
     this.look = damp(this.look, yaw, 3, dt);
     const look = this.look * (1 - this.bow) * (phase === "music" || phase === "poised" || phase === "tuning" ? 1 : 0.3);
-    this.fig.head.rotation.set(0.12 + (started ? Math.sin(beat * Math.PI * 2) * 0.02 : 0) + this.bow * 0.35, look, 0);
+    if (this.fig.species === "owl") {
+      // An owl's stare: the head turns further to fix each section it cues and holds
+      // dead steady on the beat, with the slow, searching tilt owls give a thing they're studying.
+      const tilt = Math.sin(t * 0.45) * 0.14 + Math.sin(t * 1.13) * 0.04;
+      this.fig.head.rotation.set(0.1 + this.bow * 0.35, look * 1.45, tilt * (1 - this.bow));
+    } else this.fig.head.rotation.set(0.12 + (started ? Math.sin(beat * Math.PI * 2) * 0.02 : 0) + this.bow * 0.35, look, 0);
     this.fig.torso.rotation.set(0.04 + (amp - 1) * 0.08 * a + this.bow * 0.62, look * 0.35, 0);
   }
 }
@@ -826,7 +850,7 @@ export class WindPlayer {
   ) {
     this.rig = WIND[kind];
     const hipY = 0.5;
-    this.fig = new Figure({ seed, seated: true, hipY, gown: seed % 2 === 1 });
+    this.fig = new Figure({ seed, seated: true, hipY, gown: seed % 2 === 1, role: kind });
     this.inst = this.rig.build();
     this.inst.group.matrixAutoUpdate = false;
     this.root.add(this.fig.root, this.inst.group);
@@ -926,7 +950,7 @@ export class TimpaniPlayer {
   private one = new THREE.Vector3(1, 1, 1);
 
   constructor(public tl: PartTimeline, seed: number) {
-    this.fig = new Figure({ seed, seated: false, hipY: 0.95 });
+    this.fig = new Figure({ seed, seated: false, hipY: 0.95, role: "timpani" });
     this.presence = new Presence(seed);
     this.root.add(this.fig.root);
     // Low drum on the player's left (+x), as in American setups. Each kettle

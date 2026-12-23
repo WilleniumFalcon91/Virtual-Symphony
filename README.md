@@ -46,6 +46,18 @@ spark leaps to it from the part's previous note, and played notes stay lit. The
 "Score Strip" switch in the transport shows the same score as a strip along the
 bottom of the hall; it is on for new visitors and remembered once changed. Both views share one renderer (`src/score/`).
 
+**Kids Mode** (the paw button in the top bar) turns the orchestra into a
+storybook band of animals: bunnies, mice, frogs and a fox on violins, cats and
+foxes on violas, bears and frogs on the cellos, bears on the basses and low
+brass, foxes on horns and trombone, ducks on flutes and trumpets, a hedgehog
+oboist, a squirrel clarinettist, a badger on bassoon, a frog on timpani, a
+raccoon virtuoso in its own tuxedo at the harpsichord (quicker hands, and a
+showman's bounce), and on the podium a great horned owl in spectacles, whose wings
+sweep with every beat and whose stare fixes each section it cues; all in
+waistcoats, pinafores and bow ties. They play exactly as the human orchestra does: same
+skeleton and motions, a different costume (`src/stage/animals.ts`). The choice
+is remembered; add `&kids` to a peek URL to preview it.
+
 **Ask the Maestro** (hidden for now behind a feature flag): describe a scene or
 feeling and the orchestra composes a new piece for it and performs it, and
 suggests public-domain works that suit the prompt. Commissions are kept in the
@@ -71,7 +83,7 @@ orchestration choices). Put `ANTHROPIC_API_KEY=...` in `.env.local` (or run
 the notes are written by the rule-based composer in the browser.
 
 Dev preview without audio (handy for screenshots):
-`/?peek&t=40&cam=podium&piece=winter-celebration` (`cam`: grand-tier, stalls, box, podium, cellos, brass, follow; add `&nofx` to disable postprocessing, `&run` to let time run silently, `&view=score` or `&view=banner` for the score).
+`/?peek&t=40&cam=podium&piece=winter-celebration` (`cam`: grand-tier, stalls, box, podium, cellos, brass, follow; add `&nofx` to disable postprocessing, `&run` to let time run silently, `&view=score` or `&view=banner` for the score, `&kids` for Kids Mode).
 
 ## Architecture
 

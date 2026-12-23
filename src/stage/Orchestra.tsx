@@ -1,3 +1,4 @@
+import { withCast } from "./animals";
 import { useFrame } from "@react-three/fiber";
 import { useMemo } from "react";
 import * as THREE from "three";
@@ -102,12 +103,13 @@ function buildFurniture(parts: Set<string>): THREE.Group {
 
 export function Orchestra() {
   const performance = useSymphony((s) => s.performance);
+  const kids = useSymphony((s) => s.kids);
 
   const { group, players, conductor, pool } = useMemo(() => {
     const present = new Set(performance.score.parts.map((p) => p.id));
     const group = buildFurniture(present);
     const pool = new LimbPool(SEATS.length + 2);
-    return withLimbPool(pool, () => {
+    return withCast(kids ? "animals" : "people", () => withLimbPool(pool, () => {
     type Player = { root: THREE.Object3D; update(t: number): void; tl: PartTimeline; presence: { podiumYaw: number } };
     const players: { p: Player; partId: string; own: PartTimeline }[] = [];
     // Yaw from a player (at `pos`, turned `rot`) to the podium, in the player's frame.
@@ -164,8 +166,8 @@ export function Orchestra() {
     });
     group.updateMatrixWorld(true);
     return { group, players, conductor, pool };
-    });
-  }, [performance]);
+    }));
+  }, [performance, kids]);
 
   useFrame(() => {
     const { playing, tuning } = useSymphony.getState();

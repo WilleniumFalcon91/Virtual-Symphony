@@ -1354,3 +1354,19 @@ input[type="range"]::-moz-range-thumb {
     display: none;
   }
 }
+
+/* --- Kids mode ------------------------------------------------------------ */
+.btn--kids {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.btn--kids svg {
+  fill: currentColor;
+  opacity: 0.85;
+}
+.btn--kids.is-on {
+  color: var(--gold-hi);
+  border-color: var(--gold);
+  background: rgba(217, 176, 98, 0.16);
+}

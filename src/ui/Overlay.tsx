@@ -561,6 +561,36 @@ function ViewToggle() {
   );
 }
 
+/** Kids mode: the orchestra becomes a storybook band of animals. Hidden in score view. */
+function KidsToggle() {
+  const kids = useSymphony((s) => s.kids);
+  const setKids = useSymphony((s) => s.setKids);
+  const view = useSymphony((s) => s.view);
+  if (view === "score") return null;
+  const label = kids
+    ? "Back to the orchestra"
+    : "Kids mode: an orchestra of animals";
+  return (
+    <button
+      className={`btn btn--ghost btn--kids ${kids ? "is-on" : ""}`}
+      onClick={() => setKids(!kids)}
+      aria-pressed={kids}
+      aria-label={label}
+      title={label}
+    >
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+        {/* A paw print */}
+        <ellipse cx="12" cy="15.5" rx="4.6" ry="3.9" />
+        <circle cx="6" cy="10" r="2" />
+        <circle cx="9.6" cy="6.2" r="2" />
+        <circle cx="14.4" cy="6.2" r="2" />
+        <circle cx="18" cy="10" r="2" />
+      </svg>
+      Kids<span className="wide-only"> Mode</span>
+    </button>
+  );
+}
+
 export function Overlay() {
   const status = useSymphony((s) => s.status);
   if (PEEK) return null;
@@ -613,6 +643,7 @@ export function Overlay() {
               </button>
             )}
             <ViewToggle />
+            <KidsToggle />
             <div className="masthead__title">
               <span className="crest crest--sm">✦</span>
               <span className="masthead__name"> The Virtual Symphony</span>

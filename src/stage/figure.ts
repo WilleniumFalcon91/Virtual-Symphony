@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { GEO, box } from "./instruments";
 import { hairMat, mat, skinMat } from "./materials";
 import { mergeStatic } from "./merge";
+import { BODY_GEO, GOWN, HAND_GEO, TAILS, TAPER_GEO, buildHumanHead, buildHumanLegs, dressHuman } from "./people";
+import { Wings, addTail, buildAnimalHead, costumeFor, currentCast, dressTorso, type Costume, type Species } from "./animals";
 
 /**
  * A stylised, formally dressed performer built from primitives, posed by
@@ -55,18 +57,29 @@ export function solveArm(
  * while a pool is active write their arm transforms into it each frame.
  */
 export class LimbPool {
+  /** Upper arms and forearms: tapered sleeves. */
   readonly limbs: THREE.InstancedMesh;
+  /** Elbows and shoulders. */
   readonly joints: THREE.InstancedMesh;
+  /** Hands with fingers (people). */
   readonly hands: THREE.InstancedMesh;
+  /** Round paws (kids mode's animals). */
+  readonly paws: THREE.InstancedMesh;
+  /** Shirt cuffs at the wrists. */
+  readonly cuffs: THREE.InstancedMesh;
   private figures = 0;
   private col = new THREE.Color();
+  private pawed: boolean[] = [];
 
   constructor(capacity: number) {
-    const material = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.55 });
-    this.limbs = new THREE.InstancedMesh(GEO.cyl, material, capacity * 4);
-    this.joints = new THREE.InstancedMesh(GEO.sphere, material, capacity * 2);
-    this.hands = new THREE.InstancedMesh(GEO.sphere, new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.65 }), capacity * 2);
-    for (const m of [this.limbs, this.joints, this.hands]) {
+    const material = new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.6, sheen: 0.5, sheenRoughness: 0.5, sheenColor: new THREE.Color("#40404c") });
+    this.limbs = new THREE.InstancedMesh(TAPER_GEO, material, capacity * 4);
+    this.joints = new THREE.InstancedMesh(GEO.sphere, material, capacity * 4);
+    const skin = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.6 });
+    this.hands = new THREE.InstancedMesh(HAND_GEO, skin, capacity * 2);
+    this.paws = new THREE.InstancedMesh(GEO.sphere, skin, capacity * 2);
+    this.cuffs = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 14), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.6 }), capacity * 2);
+    for (const m of [this.limbs, this.joints, this.hands, this.paws, this.cuffs]) {
       m.count = 0;
       m.castShadow = true;
       m.receiveShadow = true;
@@ -77,20 +90,33 @@ export class LimbPool {
   }
 
   get objects() {
-    return [this.limbs, this.joints, this.hands];
+    return [this.limbs, this.joints, this.hands, this.paws, this.cuffs];
   }
 
-  alloc(cloth: THREE.Color, skin: THREE.Color): number {
+  alloc(cloth: THREE.Color, skin: THREE.Color, cuff: THREE.Color, paws: boolean): number {
     const f = this.figures++;
-    for (let i = 0; i < 4; i++) this.limbs.setColorAt(f * 4 + i, cloth);
-    for (let i = 0; i < 2; i++) {
-      this.joints.setColorAt(f * 2 + i, cloth);
-      this.hands.setColorAt(f * 2 + i, this.col.copy(skin));
+    this.pawed[f] = paws;
+    for (let i = 0; i < 4; i++) {
+      this.limbs.setColorAt(f * 4 + i, cloth);
+      this.joints.setColorAt(f * 4 + i, cloth);
     }
-    this.limbs.count = this.figures * 4;
-    this.joints.count = this.hands.count = this.figures * 2;
+    const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < 2; i++) {
+      this.hands.setColorAt(f * 2 + i, this.col.copy(skin));
+      this.paws.setColorAt(f * 2 + i, this.col.copy(skin));
+      this.cuffs.setColorAt(f * 2 + i, cuff);
+      // Each figure draws either hands or paws; the other stays invisible.
+      (paws ? this.hands : this.paws).setMatrixAt(f * 2 + i, hidden);
+    }
+    this.limbs.count = this.joints.count = this.figures * 4;
+    this.hands.count = this.paws.count = this.cuffs.count = this.figures * 2;
     for (const m of this.objects) if (m.instanceColor) m.instanceColor.needsUpdate = true;
     return f;
+  }
+
+  /** Which mesh draws this figure's hands. */
+  handMesh(slot: number) {
+    return this.pawed[slot] ? this.paws : this.hands;
   }
 
   flush() {
@@ -119,6 +145,8 @@ export interface FigureOptions {
   hipY: number;
   /** Concert black for everyone; some players in gowns. */
   gown?: boolean;
+  /** What they play ("violin", "conductor", …): picks the animal in kids mode. */
+  role?: string;
 }
 
 export class Figure {
@@ -126,8 +154,10 @@ export class Figure {
   /** Torso pivot at the hips; sway rotates this. */
   readonly torso = new THREE.Group();
   readonly head = new THREE.Group();
-  /** The chest mesh; scale it to show breathing. */
-  readonly chest: THREE.Mesh;
+  /** The chest (body and its tailoring); scale it to show breathing. */
+  readonly chest: THREE.Group;
+  /** In kids mode, which animal this is (null for a person). */
+  readonly species: Species | null;
 
   readonly shoulderL = new THREE.Vector3();
   readonly shoulderR = new THREE.Vector3();
@@ -139,56 +169,56 @@ export class Figure {
   private armMeshes: THREE.Mesh[] = [];
   private jointMeshes: THREE.Mesh[] = [];
   private handMeshes: THREE.Mesh[] = [];
+  private cuffMeshes: THREE.Mesh[] = [];
+  /** Animals have round paws; people have hands with fingers. */
+  private paws = false;
+  private foreDir = new THREE.Vector3();
+  private wristAt = new THREE.Vector3();
+  private foreQ = new THREE.Quaternion();
   private elbow = new THREE.Vector3();
   private hand = new THREE.Vector3();
   private shoulderWorld = new THREE.Vector3();
   private chestBase: THREE.Vector3;
+  /** An owl's wings, drawn along the arms. */
+  private wings: Wings | null = null;
 
   constructor(readonly opts: FigureOptions) {
     const { seed, seated, hipY } = opts;
-    const skin = skinMat(seed);
+    // Kids mode: the same body in an animal costume.
+    const animal: Costume | null = currentCast() === "animals" ? costumeFor(opts.role, seed) : null;
+    this.species = animal?.species ?? null;
+    const skin = animal ? animal.fur : skinMat(seed);
+    const hands = animal ? animal.paws : skin;
     const hair = hairMat(seed);
-    const cloth = opts.gown ? mat.gown : mat.tails;
+    const cloth = animal ? animal.cloth : opts.gown ? GOWN : TAILS;
 
     this.root.add(this.torso);
     this.torso.position.set(0, hipY, -0.04);
 
-    // Torso: tapered capsule, tailcoat or gown bodice.
-    const chest = (this.chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.155, 0.36, 6, 14), cloth));
-    chest.position.set(0, 0.34, 0);
-    chest.scale.set(1.22, 1, 0.78);
-    chest.castShadow = true;
+    // Torso: a sculpted silhouette (shoulders, chest, waist, hips); tailcoat or bodice.
+    const chest = (this.chest = new THREE.Group());
+    const body = new THREE.Mesh(BODY_GEO, cloth);
+    body.castShadow = true;
+    chest.add(body);
     this.torso.add(chest);
-    // Shirt front and bow tie (or neckline).
-    this.torso.add(box(mat.shirt, [0, 0.47, 0.105], [0.11, 0.2, 0.02]));
-    if (!opts.gown) this.torso.add(box(mat.tails, [0, 0.57, 0.12], [0.07, 0.025, 0.02]));
-    else this.torso.add(box(skin, [0, 0.56, 0.1], [0.12, 0.06, 0.02]));
+    // Shirt, lapels, bow tie and coat-tails (or neckline); the animals' own outfits.
+    // They're part of the chest, so they rise and fall with each breath.
+    if (animal) dressTorso(chest, animal, seed, !!opts.gown);
+    else dressHuman(chest, skin, seed, !!opts.gown, seated);
 
     // Neck and head.
-    const neck = new THREE.Mesh(GEO.cyl, skin);
-    neck.position.set(0, 0.64, 0.01);
-    neck.scale.set(0.045, 0.1, 0.045);
+    const neck = new THREE.Mesh(TAPER_GEO, skin);
+    neck.position.set(0, 0.665, 0.012);
+    neck.scale.set(0.043, 0.12, 0.043);
     this.torso.add(neck);
     this.head.position.set(0, 0.78, 0.02);
     this.torso.add(this.head);
-    const face = new THREE.Mesh(GEO.sphere, skin);
-    face.scale.set(0.095, 0.115, 0.105);
-    face.castShadow = true;
-    this.head.add(face);
-    const hairCap = new THREE.Mesh(GEO.sphere, hair);
-    const long = seed % 3 === 0;
-    hairCap.position.set(0, 0.03, -0.018);
-    hairCap.scale.set(0.106, long ? 0.12 : 0.106, 0.11);
-    this.head.add(hairCap);
-    if (long) {
-      const bun = new THREE.Mesh(GEO.sphere, hair);
-      bun.position.set(0, 0.03, -0.1);
-      bun.scale.setScalar(0.045);
-      this.head.add(bun);
-    }
+    if (animal) buildAnimalHead(this.head, animal, seed);
+    else buildHumanHead(this.head, skin, hair, seed, !!opts.gown);
 
     // Legs (static).
-    if (opts.gown && !seated) {
+    if (!animal) buildHumanLegs(this.root, hipY, seated, !!opts.gown);
+    else if (opts.gown && !seated) {
       const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.3, hipY, 18), cloth);
       skirt.position.set(0, hipY / 2, -0.04);
       this.root.add(skirt);
@@ -197,36 +227,51 @@ export class Figure {
         const hip = new THREE.Vector3(side * 0.09, hipY, -0.02);
         const knee = seated ? new THREE.Vector3(side * 0.13, hipY + 0.01, 0.4) : new THREE.Vector3(side * 0.1, hipY * 0.5, 0.01);
         const foot = seated ? new THREE.Vector3(side * 0.15, 0.06, 0.48) : new THREE.Vector3(side * 0.1, 0.06, 0.0);
-        const thigh = new THREE.Mesh(GEO.cyl, opts.gown ? mat.gown : mat.tails);
+        // Animals: trousers, or a pinafore over bare furry legs.
+        const legMat = animal ? (opts.gown ? animal.fur : animal.trousers) : opts.gown ? mat.gown : mat.tails;
+        const thigh = new THREE.Mesh(TAPER_GEO, animal && opts.gown ? animal.cloth : legMat);
         placeLimb(thigh, hip, knee, 0.072);
         thigh.castShadow = true;
-        const shin = new THREE.Mesh(GEO.cyl, opts.gown ? mat.gown : mat.tails);
-        placeLimb(shin, knee, foot, 0.058);
-        const shoe = box(mat.shoe, [foot.x, 0.035, foot.z + 0.05], [0.085, 0.06, 0.24]);
+        const shin = new THREE.Mesh(TAPER_GEO, legMat);
+        placeLimb(shin, knee, foot, animal ? 0.052 : 0.058);
+        const shoe = animal ? new THREE.Mesh(GEO.sphere, animal.feet) : box(mat.shoe, [foot.x, 0.035, foot.z + 0.05], [0.085, 0.06, 0.24]);
+        if (animal) {
+          // Soft round paws for feet.
+          shoe.position.set(foot.x, 0.04, foot.z + 0.05);
+          // (A duck's are wide, flat and webbed.)
+          if (animal.species === "duck") shoe.scale.set(0.085, 0.022, 0.12);
+          else shoe.scale.set(0.06, 0.045, 0.095);
+        }
         this.root.add(thigh, shin, shoe);
       }
     }
+    if (animal) addTail(this.root, animal, hipY, seated);
+    if (animal?.species === "owl") this.wings = new Wings(this.root, animal);
 
     // Arms: upper, fore, elbow joint, hand. Updated every frame.
-    if (this.pool) this.slot = this.pool.alloc((cloth as THREE.MeshStandardMaterial).color, (skin as THREE.MeshStandardMaterial).color);
+    this.paws = !!animal;
+    const cuff = animal ? animal.shirt : mat.shirt;
+    if (this.pool) this.slot = this.pool.alloc((cloth as THREE.MeshStandardMaterial).color, (hands as THREE.MeshStandardMaterial).color, (cuff as THREE.MeshStandardMaterial).color, this.paws);
     for (let i = 0; i < 2 && !this.pool; i++) {
-      const up = new THREE.Mesh(GEO.cyl, cloth);
-      const fo = new THREE.Mesh(GEO.cyl, cloth);
+      const up = new THREE.Mesh(TAPER_GEO, cloth);
+      const fo = new THREE.Mesh(TAPER_GEO, cloth);
       up.castShadow = fo.castShadow = true;
       const j = new THREE.Mesh(GEO.sphere, cloth);
-      j.scale.setScalar(0.047);
-      const h = new THREE.Mesh(GEO.sphere, skin);
-      h.scale.set(0.042, 0.03, 0.06);
-      for (const m of [up, fo, j, h]) m.userData.dynamic = true;
+      const sh = new THREE.Mesh(GEO.sphere, cloth);
+      const h = new THREE.Mesh(this.paws ? GEO.sphere : HAND_GEO, hands);
+      const c = new THREE.Mesh(GEO.cyl, cuff);
+      for (const m of [up, fo, j, sh, h, c]) m.userData.dynamic = true;
       this.armMeshes.push(up, fo);
-      this.jointMeshes.push(j);
+      this.jointMeshes.push(j, sh);
       this.handMeshes.push(h);
-      this.root.add(up, fo, j, h);
+      this.cuffMeshes.push(c);
+      this.root.add(up, fo, j, sh, h, c);
     }
 
     // Bake the static parts: head pieces, torso details, legs.
     mergeStatic(this.head);
     this.head.userData.dynamic = true;
+    mergeStatic(chest);
     chest.userData.dynamic = true;
     mergeStatic(this.torso);
     this.torso.userData.dynamic = true;
@@ -262,37 +307,58 @@ export class Figure {
   reach(side: 0 | 1, target: THREE.Vector3, pole: THREE.Vector3, handDir?: THREE.Vector3): THREE.Vector3 {
     const s = this.shoulder(side, this.shoulderWorld);
     solveArm(s, target, this.upper, this.fore, pole, this.elbow, this.hand);
-    if (this.pool) {
-      const pool = this.pool;
-      const world = this.root.matrixWorld;
-      const put = (mesh: THREE.InstancedMesh, i: number) => {
+    this.wings?.update(side, s, this.elbow, this.hand);
+    const fd = this.foreDir.subVectors(this.hand, this.elbow).normalize();
+    // People: the sleeve stops at the wrist, a cuff shows, and the hand points
+    // its fingers along `handDir` (or the forearm). Animals: a round paw, as before.
+    const point = handDir ?? fd;
+    const wrist = this.wristAt.copy(this.hand).addScaledVector(point, this.paws ? 0 : -0.045);
+
+    const pool = this.pool;
+    const world = this.root.matrixWorld;
+    // Pooled: compose into world space; otherwise place this figure's own meshes.
+    const out = (mesh: THREE.InstancedMesh | null, i: number, own: THREE.Object3D | undefined) => {
+      if (pool && mesh) {
         scratch.updateMatrix();
         mesh.setMatrixAt(i, scratchM.multiplyMatrices(world, scratch.matrix));
-      };
-      placeLimb(scratch, s, this.elbow, 0.05);
-      put(pool.limbs, this.slot * 4 + side * 2);
-      placeLimb(scratch, this.elbow, this.hand, 0.042);
-      const foreQ = scratch.quaternion.clone();
-      put(pool.limbs, this.slot * 4 + side * 2 + 1);
-      scratch.position.copy(this.elbow);
-      scratch.quaternion.identity();
-      scratch.scale.setScalar(0.047);
-      put(pool.joints, this.slot * 2 + side);
-      scratch.position.copy(this.hand);
+      } else if (own) {
+        own.position.copy(scratch.position);
+        own.quaternion.copy(scratch.quaternion);
+        own.scale.copy(scratch.scale);
+      }
+    };
+    const slot = this.slot;
+    placeLimb(scratch, s, this.elbow, 0.052);
+    out(pool?.limbs ?? null, slot * 4 + side * 2, this.armMeshes[side * 2]);
+    placeLimb(scratch, this.elbow, wrist, 0.043);
+    const foreQ = this.foreQ.copy(scratch.quaternion);
+    out(pool?.limbs ?? null, slot * 4 + side * 2 + 1, this.armMeshes[side * 2 + 1]);
+    // Elbow and shoulder.
+    scratch.quaternion.identity();
+    scratch.position.copy(this.elbow);
+    scratch.scale.setScalar(0.045);
+    out(pool?.joints ?? null, slot * 4 + side * 2, this.jointMeshes[side * 2]);
+    // The shoulder joint sits a little inside the torso's outline, rounding it off.
+    scratch.position.copy(s).y -= 0.03;
+    scratch.scale.set(0.054, 0.044, 0.054);
+    out(pool?.joints ?? null, slot * 4 + side * 2 + 1, this.jointMeshes[side * 2 + 1]);
+    // Cuff.
+    scratch.position.copy(wrist).addScaledVector(fd, -0.004);
+    scratch.quaternion.setFromUnitVectors(UP, fd);
+    scratch.scale.set(0.037, this.paws ? 0.001 : 0.024, 0.037);
+    out(pool?.cuffs ?? null, slot * 2 + side, this.cuffMeshes[side]);
+    // Hand.
+    scratch.position.copy(this.hand);
+    if (this.paws) {
       if (handDir) scratch.quaternion.setFromUnitVectors(Z, handDir);
       else scratch.quaternion.copy(foreQ);
       scratch.scale.set(0.042, 0.03, 0.06);
-      put(pool.hands, this.slot * 2 + side);
-      return this.hand;
+    } else {
+      scratch.quaternion.setFromUnitVectors(Z, point);
+      scratch.scale.setScalar(1);
     }
-    const [up, fo] = [this.armMeshes[side * 2], this.armMeshes[side * 2 + 1]];
-    placeLimb(up, s, this.elbow, 0.05);
-    placeLimb(fo, this.elbow, this.hand, 0.042);
-    this.jointMeshes[side].position.copy(this.elbow);
-    const h = this.handMeshes[side];
-    h.position.copy(this.hand);
-    if (handDir) h.quaternion.setFromUnitVectors(Z, handDir);
-    else h.quaternion.copy(fo.quaternion);
+    out(pool ? pool.handMesh(slot) : null, slot * 2 + side, this.handMeshes[side]);
     return this.hand;
   }
+
 }

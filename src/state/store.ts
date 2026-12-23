@@ -41,6 +41,8 @@ interface State {
   view: "hall" | "score";
   /** In the hall, a strip of the lit score along the bottom of the screen. */
   banner: boolean;
+  /** Kids mode: the orchestra as storybook animals. */
+  kids: boolean;
   quality: Quality;
   volume: number;
   enter: () => Promise<void>;
@@ -52,6 +54,7 @@ interface State {
   setCamera: (c: CameraPreset) => void;
   setView: (v: "hall" | "score") => void;
   setBanner: (on: boolean) => void;
+  setKids: (on: boolean) => void;
   /** Move to the next or previous piece in the programme; keeps playing if it was. */
   skip: (dir: 1 | -1) => Promise<void>;
   setVolume: (v: number) => void;
@@ -70,6 +73,14 @@ const params = new URLSearchParams(window.location.search);
 export const PEEK = params.has("peek") ? { t: Number(params.get("t") ?? 30), fx: !params.has("nofx"), run: params.has("run") } : null;
 const peekStart = performance.now();
 /** Peek time: frozen, or (with `&run`) running silently from `t`. */
+const KIDS_KEY = "vs.kids";
+function readKids() {
+  try {
+    return localStorage.getItem(KIDS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 const BANNER_KEY = "vs.scoreBanner";
 function readBanner() {
   try {
@@ -149,6 +160,7 @@ export const useSymphony = create<State>((set, get) => ({
   camera: (params.get("cam") as CameraPreset | null) ?? "grand-tier",
   view: params.get("view") === "score" ? "score" : "hall",
   banner: params.get("view") === "banner" || (!PEEK && readBanner()),
+  kids: params.has("kids") || (!PEEK && readKids()),
   // Always the full staging; the hall's performance monitor lowers resolution on slow devices.
   quality: "high",
   volume: 0.9,
@@ -266,6 +278,14 @@ export const useSymphony = create<State>((set, get) => ({
       // No storage: the choice lasts this visit.
     }
     set({ banner });
+  },
+  setKids: (kids) => {
+    try {
+      localStorage.setItem(KIDS_KEY, kids ? "1" : "0");
+    } catch {
+      // No storage: the choice lasts this visit.
+    }
+    set({ kids });
   },
   skip: async (dir) => {
     const target = neighbour(get().score, dir);
